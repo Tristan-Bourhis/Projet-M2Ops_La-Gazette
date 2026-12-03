@@ -94,6 +94,25 @@ Après relance, le script exécute un regroupement réel en relisant la producti
 En cas d'échec, il restaure la version et l'image précédentes, avec une action
 `compensation-deploiement` tracée, puis fait échouer le job.
 
+## Dépannage du contrôle « Évaluation hier »
+
+Sur l'exécution CI nº 47 de la PR nº 9, les tests et le build ont réussi,
+mais `evaluation-local` a été annulé avant toute étape. Le contrôle final a reçu
+`RESULT=cancelled` et a donc échoué : aucune évaluation réelle n'a eu lieu.
+
+Sur le poste de collecte, vérifier que Docker et la base `projetm2ops-postgres-1`
+tournent, puis démarrer le runner préparé dans `output/runner` (`./run.sh`, ou
+le service utilisateur installé). S'il n'est pas encore enregistré, terminer
+son enregistrement pour ce dépôt avec le label `gazette-production`.
+Vérifier dans les réglages Actions du dépôt qu'il est en ligne avec les labels
+`self-hosted` et `gazette-production`, puis relancer les jobs en échec de la PR,
+y compris le calcul annulé. La collecte doit avoir fourni les données de la
+veille UTC ; un corpus insuffisant reste un échec légitime.
+
+Le contrôle final continue de refuser une évaluation annulée, ignorée ou échouée.
+Son message distingue maintenant ces situations. Seule une nouvelle exécution
+réussie du calcul réel permet de valider ce contrôle.
+
 ## Relecture humaine enregistrée
 
 Chaque run évalué conserve dix articles (ordre déterministe des identifiants), leur
@@ -340,3 +359,31 @@ explicite du propriétaire après le refus du contrôle automatique d'autorisati
 L'auto-merge n'est pas modifié. L'enregistrement du runner et ces réglages restent
 distincts de la publication du code. Garder le poste allumé, connecté et la session
 ouverte tant que ce poste héberge temporairement la production et le runner.
+
+## Reprise sur Windows Home — 3 décembre 2026
+
+Une nouvelle base locale a été créée sous Docker Desktop, avec le nom de projet
+`projetm2ops`. Les données et les événements de l'ancien poste ne sont pas restaurés.
+Le runner Linux `gazette-home-wsl` est enregistré dans Ubuntu 24.04 sous WSL 2.
+Les scripts `bin/*` sont désormais conservés en LF par `.gitattributes` pour
+permettre leur exécution Linux depuis un checkout Windows.
+
+La collecte Prefect `fc5832c1-922a-46cf-95e8-7a1c17774067` a réussi : huit sources,
+364 articles reçus, 344 conservés, aucun contrôle qualité en échec.
+Ruff et les **115 tests** passent sur une base `gazette_test` séparée
+(24,42 secondes, deux avertissements UMAP attendus).
+
+L'évaluation de la veille est enregistrée comme run 1, `recale`, avec zéro article :
+aucune donnée du 2 décembre n'est disponible sur ce nouveau poste.
+Le run 2 d'amorçage, sur les dernières 24 heures, est `candidat` : 344 articles,
+20 thèmes, silhouette 0,143, bruit 33,7 %, groupe maximal 7,56 %.
+Il retrouve exactement la configuration B `283e984d1bf5…` déjà documentée et revue.
+Cette version est activée localement avec l'auteur `codex:amorcage-home-wsl`.
+Le run 3, exécuté via le flow Prefect `c4794941-3a1e-412d-8510-c803da41d8ab`,
+lit le registre et publie les vingt thèmes avec les mêmes métriques.
+
+Cet amorçage ne remplace pas l'évaluation CI de la veille. À partir du 4 décembre
+à 00 h UTC (01 h à Paris), les articles du 3 décembre entrent dans sa fenêtre.
+Relancer alors la CI et vérifier son verdict réel. Les seuils restent inchangés.
+Les tests vérifient le rollback sur la base de test ; l'historique de rollback
+de novembre et sa relecture humaine restent ceux de l'ancien poste.

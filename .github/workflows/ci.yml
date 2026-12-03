@@ -131,7 +131,22 @@ jobs:
       - name: Exiger une évaluation réelle réussie
         env:
           RESULT: ${{ needs.evaluation-local.result }}
-        run: test "$RESULT" = success
+        run: |
+          case "$RESULT" in
+            success) ;;
+            cancelled)
+              echo '::error::Évaluation annulée. Vérifier que le runner self-hosted gazette-production est en ligne sur le poste de collecte, puis relancer les jobs en échec.'
+              exit 1
+              ;;
+            skipped)
+              echo '::error::Évaluation non exécutée. Vérifier le résultat du job Lint et tests et que la PR provient du même dépôt.'
+              exit 1
+              ;;
+            *)
+              echo '::error::Évaluation non réussie. Consulter le job Calcul des métriques sur les données d’hier et son artefact evaluation-hier.'
+              exit 1
+              ;;
+          esac
 
   deploy-model:
     name: Promotion et déploiement

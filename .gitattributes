@@ -1,0 +1,3 @@
+# Les scripts s'exécutent sous Linux, y compris depuis un checkout Windows.
+bin/* text eol=lf
+*.sh text eol=lf
