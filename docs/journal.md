@@ -1,0 +1,37 @@
+# Journal de bord
+
+Une entrée par incident ou par geste d'exploitation : date, ce qui s'est passé, ce qu'on a
+fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
+(`docs/exploitation.md`) y note aussi, une fois par semaine, le coût Azure consommé.
+
+## 2026-12-08 — Édition de 7 h : générateur, contrôles et choix d'infrastructure (Riad)
+
+- **Ce qui s'est passé** : début du TD 7. Export du dernier run publié (run 6) depuis la
+  base du poste de Tristan pour la maquette (`docs/maquette-edition.html`).
+- **Ce qu'on a fait** : générateur, contrôles E01-E07, archive et flow `edition-du-matin`
+  poussés sur `feat/td7-edition` (CI #52 verte, 131 tests) ; essai de bout en bout sur les
+  thèmes du run 6 rejoués : publiée en mode essai, refusée par E06 en mode normal (19 h 50),
+  comme attendu. Proposition d'infrastructure Azure dans `docs/infra.md`.
+- **Ce qu'on a changé** : rien en production ; la mise en service suivra la validation de
+  l'équipe et l'ouverture de l'abonnement Azure for Students (demande en cours de
+  validation par GitHub Education).
+
+## 2026-12-07 — CI #50 annulée après 24 h d'attente (Riad)
+
+- **Ce qui s'est passé** : fusion de la PR nº 9 (TD 6). Sur `main`, « Lint et tests » et
+  « Build et publication GHCR » réussissent, mais « Promotion et déploiement » attend le
+  runner self-hosted du poste de Tristan, éteint ; GitHub annule le job après 1 j 0 h 5 min.
+- **Ce qu'on a fait** : diagnostic dans l'onglet Actions ; pas de relance tant que le poste
+  est éteint (le job attendrait encore 24 h).
+- **Ce qu'on a changé** : à relancer (« Re-run failed jobs ») quand le runner est en ligne.
+  La dépendance à un poste personnel est l'un des arguments de `docs/infra.md`.
+
+## 2026-12-06 → 2026-12-08 — Aucune édition, aucun run de thèmes (Riad)
+
+- **Ce qui s'est passé** : le dernier run publié est le run 6 (fenêtre close le 6/12 à
+  13 h 27, lancé à la main). Aucun run les 7 et 8/12 : poste de collecte éteint pendant la
+  période en entreprise. Pas de collecte non plus pendant ces jours.
+- **Ce qu'on a fait** : constat lors de la reprise du TD 7.
+- **Ce qu'on a changé** : rien pour l'instant ; la mise en production sur Azure supprime la
+  dépendance au poste. Les articles de ces jours ne sont pas récupérables (flux RSS courts :
+  10 à 100 items).
