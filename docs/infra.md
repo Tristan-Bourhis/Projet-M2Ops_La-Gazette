@@ -1,0 +1,138 @@
+# Infrastructure de production (TD 7)
+
+> État : **proposition à valider par l'équipe**, rédigée le 8/12/2026 avant l'ouverture de
+> l'abonnement. Les prix sont des estimations publiques (sources en bas) : ils seront
+> remplacés par le **coût réel** lu dans la gestion des coûts de l'abonnement.
+
+## Ce dont la gazette a besoin
+
+| Besoin | Charge réelle observée (poste de Tristan, novembre-décembre) |
+|---|---|
+| Collecte + nettoyage | toutes les 30 min, quelques secondes de calcul, 8 flux RSS |
+| Enchaînement de 7 h | une fois par jour : regroupement (PyTorch CPU, ≈ 2 à 3 Go de RAM, 1 à 3 min), édition, contrôles, publication ; fini avant 7 h 30 |
+| Base PostgreSQL | < 1 Go (≈ 400 articles/jour, rétention 90 jours), toujours disponible |
+| Édition publique | quelques pages HTML statiques par jour, URL stable |
+| Fichiers | articles bruts JSON (bronze), rapports, encodeurs (`/data`) : quelques Go |
+| Image Docker | ≈ 3,5 Go, déjà construite et publiée sur GHCR par la CI à chaque push |
+
+Contraintes : **100 $ de crédit** qui doivent tenir jusqu'au jury (démo depuis la prod),
+**aucune machine personnelle** dans la chaîne (constat du 6 au 8/12 : PC éteint = pas
+d'édition, CI #50 bloquée 24 h), tout décrit **en code** dans `infra/`.
+
+## Options comparées, besoin par besoin
+
+### 1. Faire tourner les traitements
+
+| Option | Coût mensuel estimé | Effort d'exploitation | Ce qu'on sait faire |
+|---|---|---|---|
+| **A. Une VM Linux B2s** (2 vCPU, 4 Go) avec le `docker-compose.yml` actuel | ≈ 34 $ (0,047 $/h en France Central) + IP publique ≈ 4 $ | élevé : mises à jour de l'OS, disque, sauvegardes, VM allumée 24 h/24 | **très bien** : c'est exactement le poste de Tristan |
+| **B. Azure Container Apps Jobs** (consommation, planifiés par cron) | **≈ 0 $** : la charge estimée (≈ 105 000 vCPU-s et 210 000 Gio-s par mois) reste sous la franchise mensuelle gratuite (180 000 vCPU-s, 360 000 Gio-s) | faible : rien d'allumé entre deux exécutions, pas d'OS à gérer | moyen : on garde l'image Docker, mais il faut décrire les jobs |
+| C. Azure Container Instances, conteneur toujours allumé | ≈ 35 à 45 $ (1 vCPU, 4 Go en continu) | moyen | moyen |
+
+Estimation B : collecte 1 440 exécutions × ≈ 120 s × 0,5 vCPU / 1 Gio ; enchaînement de 7 h
+30 × ≈ 300 s × 2 vCPU / 4 Gio. Au-delà de la franchise : ≈ 0,000024 $/vCPU-s et 0,000003 $/Gio-s.
+
+**Choix : B.** Avec A, la VM consomme ≈ 38 $/mois : le crédit serait épuisé vers la
+mi-février, avant le jury. B ne paie que les minutes de calcul réellement utilisées.
+
+**Ce que B change dans le code** (à faire après validation) :
+- Prefect `serve` (processus permanent) est remplacé par **deux jobs planifiés** : `collecte`
+  toutes les 30 min et `edition-du-matin` à 7 h. Les flows Prefect tournent sans serveur
+  (mode éphémère) ; l'historique est déjà en base (`runs`, `controles_qualite`, `editions`).
+  Héberger le serveur Prefect coûterait un conteneur allumé en permanence (≈ 30 $/mois).
+- Le cron des jobs est exprimé en **UTC** : 7 h à Paris = 6 h UTC en hiver, 5 h UTC en été.
+  Prévoir le changement d'heure (deux déclenchements, ou mise à jour du cron par la CI).
+- `/data` devient un **partage Azure Files** monté dans les jobs.
+- L'édition est publiée dans le stockage du site (voir 3) au lieu d'un dossier local.
+
+### 2. La base PostgreSQL
+
+| Option | Coût mensuel estimé | Effort | Ce qu'on sait faire |
+|---|---|---|---|
+| **A. Azure Database for PostgreSQL, serveur flexible B1ms** (1 vCore, 2 Gio, 32 Go) | **0 $ pendant 12 mois** si l'offre « 750 h de B1ms gratuites » s'applique à l'abonnement (à vérifier dans le portail) ; sinon ≈ 12 à 15 $ | faible : sauvegardes automatiques, correctifs gérés | bien : même PostgreSQL, seule l'URL change |
+| B. PostgreSQL dans un conteneur sur la VM (option 1A) | inclus dans la VM | élevé : sauvegardes à notre charge, données perdues si le disque l'est | très bien |
+| C. Conteneur PostgreSQL dans Container Apps | ≈ 0 à 5 $ | élevé : stockage persistant fragile pour une base, déconseillé | moyen |
+
+**Choix : A.** Une base managée avec sauvegardes, et probablement gratuite pendant la durée
+du projet. Accès réseau restreint (règles de pare-feu sur les services Azure, mot de passe
+dans un secret, jamais dans Git).
+
+### 3. L'édition publique
+
+| Option | Coût mensuel estimé | Effort | Ce qu'on sait faire |
+|---|---|---|---|
+| **A. Site statique d'un compte de stockage** (conteneur `$web`) | quelques centimes (Mo stockés + lectures) ; même compte que le partage `/data` | très faible : on dépose les fichiers, l'URL est fixe | bien : copie de fichiers |
+| B. Azure Static Web Apps, plan Free | 0 $ (100 Go de bande passante, 250 Mo par app) | faible, mais pensé pour un déploiement depuis Git, pas pour un dépôt quotidien par un job | moyen ; des refus de région sont signalés sur les abonnements étudiants |
+
+**Choix : A.** `index.html` = URL stable, `editions/AAAA-MM-JJ.html` = archive, comme en local.
+
+### 4. Décrire l'infrastructure en code
+
+| Option | Pour | Contre |
+|---|---|---|
+| **Bicep** | natif Azure, aucun fichier d'état à héberger, budget et alerte décrits dans le même fichier | propre à Azure |
+| Terraform | multi-cloud, très répandu | fichier d'état à stocker et protéger (un compte de stockage de plus) |
+
+**Choix : Bicep**, déployé par `az deployment` depuis la CI (aucune ressource « cliquée »).
+
+### Alternative écartée pour l'enchaînement : GitHub Actions planifié
+
+Gratuit sur un dépôt public, mais les déclenchements planifiés de GitHub peuvent prendre du
+retard aux heures pleines (risque pour 7 h 30), et la base devrait accepter les connexions de
+toutes les machines de GitHub. Écarté.
+
+## Coût mensuel estimé de l'architecture retenue
+
+| Ressource | Estimation |
+|---|---|
+| Container Apps Jobs (environnement de consommation) | 0 $ (sous la franchise) |
+| PostgreSQL flexible B1ms + 32 Go | 0 $ (12 mois gratuits) ou ≈ 12 à 15 $ |
+| Compte de stockage (Azure Files ≈ 5 Go + site `$web`) | < 1 $ |
+| Journaux (Log Analytics, faible volume) | ≈ 0 à 1 $ |
+| Registre d'images | 0 $ (GHCR, déjà utilisé par la CI) |
+| **Total** | **≈ 1 à 2 $/mois**, ou ≈ 15 à 18 $/mois sans la gratuité PostgreSQL |
+
+Avec 100 $, le crédit tient jusqu'au jury dans les deux cas (environ 5 mois au pire).
+
+## Budget et alerte de coût (en code)
+
+Budget mensuel de **20 $** sur l'abonnement (`Microsoft.Consumption/budgets` dans le Bicep),
+avec des notifications par e-mail à l'équipe à **50 %, 80 % et 100 %** du réel, et à **100 %
+du prévisionnel**. 20 $ laissent de la marge si la gratuité PostgreSQL ne s'applique pas,
+tout en signalant vite une ressource oubliée (une VM laissée allumée, par exemple).
+
+## Région
+
+Les abonnements Azure for Students n'autorisent qu'une liste restreinte de régions
+(stratégie « Allowed resource deployment regions »). **À vérifier dans le portail avant
+de déployer** : Stratégie → Affectations → *Allowed resource deployment regions*.
+Préférence : une région européenne parmi celles autorisées (France Central, West Europe,
+Sweden Central…), pour la latence et pour garder les données dans l'UE, à condition que
+Container Apps et PostgreSQL flexible y soient disponibles.
+
+## Inventaire des ressources
+
+À compléter au déploiement, avec le coût **consommé** lu chaque semaine dans la gestion des
+coûts (le responsable d'exploitation le note dans `docs/journal.md`).
+
+| Ressource | Nom | Région | Taille | Réseau | Coût estimé | Coût consommé | Ce que la gazette en utilise |
+|---|---|---|---|---|---|---|---|
+| Groupe de ressources | | | — | — | 0 $ | | conteneur logique |
+| Environnement Container Apps | | | consommation | | 0 $ | | exécute les jobs |
+| Job `collecte` | | | 0,5 vCPU / 1 Gio | sortant vers les flux RSS | 0 $ | | toutes les 30 min |
+| Job `edition-du-matin` | | | 2 vCPU / 4 Gio | | 0 $ | | une fois par jour |
+| PostgreSQL flexible | | | B1ms, 32 Go | pare-feu : services Azure | 0 à 15 $ | | toutes les tables |
+| Compte de stockage | | | Standard LRS | public (site), privé (fichiers) | < 1 $ | | `/data` et site de l'édition |
+| Log Analytics | | | paiement à l'usage | — | 0 à 1 $ | | journaux des jobs |
+| Budget | | abonnement | 20 $/mois | — | 0 $ | | alerte de coût |
+
+## Sources des prix (consultées le 8/12/2026)
+
+- Franchise mensuelle Container Apps : learn.microsoft.com/azure/container-apps/billing
+- Tarif Container Apps à la seconde : techcommunity.microsoft.com (blog « Understanding Idle Usage in Azure Container Apps », mai 2025)
+- Services gratuits Azure for Students (B1ms PostgreSQL 750 h, 12 mois) : azure.microsoft.com/free/students et azure.microsoft.com/pricing/free-services
+- VM B2s en France Central : sparecores.com/server/azure/Standard_B2s
+- PostgreSQL flexible B1ms : bytebase.com/dbcost/azure-flexible/instance/B1ms
+- Static Web Apps, quotas du plan Free : learn.microsoft.com/azure/static-web-apps/quotas
+- Site statique d'un compte de stockage : learn.microsoft.com/azure/storage/blobs/storage-blob-static-website
+- Restriction de régions Azure for Students : learn.microsoft.com/answers (plusieurs fils, 2025-2026)
