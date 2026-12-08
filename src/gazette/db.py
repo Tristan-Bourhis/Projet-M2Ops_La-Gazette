@@ -251,3 +251,53 @@ class PostgresThemeStore:
                 "UPDATE runs SET termine_le = %s, metriques = %s, publie = %s WHERE id = %s",
                 (at, Jsonb(metriques), bool(themes), run_id),
             )
+
+
+class PostgresEditionStore:
+    """Lecture du dernier run publié et table editions (migration 006)."""
+
+    def __init__(self, conn: psycopg.Connection):
+        self.conn = conn
+
+    def latest_published_run(self):
+        # publie = vrai seulement pour un run quotidien accepté (jamais un essai CI).
+        return self.conn.execute(
+            "SELECT id, fenetre_debut, fenetre_fin, evaluation->>'version' AS version FROM runs"
+            " WHERE publie AND termine_le IS NOT NULL ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+
+    def theme_rows(self, run_id):
+        themes = list(
+            self.conn.execute(
+                "SELECT id, nom, mots_cles, taille FROM themes WHERE run_id = %s", (run_id,)
+            )
+        )
+        articles = list(
+            self.conn.execute(
+                "SELECT at.theme_id, at.probabilite, a.titre, a.lien, a.source, a.publie_le"
+                " FROM articles_themes at JOIN articles_propres a ON a.id = at.article_id"
+                " WHERE at.run_id = %s",
+                (run_id,),
+            )
+        )
+        return themes, articles
+
+    def source_types(self):
+        return {
+            row["nom"]: row["type"] for row in self.conn.execute("SELECT nom, type FROM sources")
+        }
+
+    def record_edition(self, row):
+        self.conn.execute(
+            "INSERT INTO editions (date_edition, run_id, statut, genere_le, publie_le,"
+            " version_modele, schema, controles, couverture, metriques, chemin) VALUES"
+            " (%(date_edition)s, %(run_id)s, %(statut)s, %(genere_le)s, %(publie_le)s,"
+            " %(version_modele)s, %(schema)s, %(controles)s, %(couverture)s, %(metriques)s,"
+            " %(chemin)s)",
+            row
+            | {
+                "controles": Jsonb(row["controles"]),
+                "couverture": Jsonb(row["couverture"]),
+                "metriques": Jsonb(row["metriques"]),
+            },
+        )

@@ -1,5 +1,6 @@
 """Tests sur un vrai PostgreSQL : lancés seulement si TEST_DATABASE_URL est défini."""
 
+import json
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,13 +29,13 @@ def conn(tmp_path):
         pytest.fail("TEST_DATABASE_URL doit viser une base dont le nom finit par _test.")
     with connect(URL) as connection:
         connection.execute(
-            "DROP TABLE IF EXISTS relectures_modele, promotions_modele, versions_modele,"
+            "DROP TABLE IF EXISTS editions, relectures_modele, promotions_modele, versions_modele,"
             " articles_themes, themes, runs, embeddings, rejets,"
             " articles_propres, controles_qualite, sources, schema_migrations"
         )
         yield connection
         connection.execute(
-            "DROP TABLE IF EXISTS relectures_modele, promotions_modele, versions_modele,"
+            "DROP TABLE IF EXISTS editions, relectures_modele, promotions_modele, versions_modele,"
             " articles_themes, themes, runs, embeddings, rejets,"
             " articles_propres, controles_qualite, sources, schema_migrations"
         )
@@ -52,6 +53,7 @@ def test_migrations_are_applied_once(conn):
         "003_alerte_envoyee.sql",
         "004_creer_tables_themes.sql",
         "005_cycle_modele.sql",
+        "006_editions.sql",
     ]
     assert migrate(conn, MIGRATIONS) == []
 
@@ -333,3 +335,64 @@ def test_registry_roundtrip_and_review(conn):
     with pytest.raises(ValueError):
         registry.review(run, "test", reviews[:9])
     assert conn.execute("SELECT count(*) AS n FROM relectures_modele").fetchone()["n"] == 1
+
+
+def test_edition_reads_the_last_published_run_and_is_traced(conn, tmp_path):
+    from gazette.db import PostgresEditionStore
+    from gazette.edition import LocalPublisher, load_config, run_edition
+
+    migrate(conn, MIGRATIONS)
+    sync_sources(conn, write_csv(tmp_path / "sources.csv"))
+    run_end = NOW - timedelta(minutes=2)
+
+    def add_run(publie, version):
+        return conn.execute(
+            "INSERT INTO runs (lance_le, termine_le, fenetre_debut, fenetre_fin, nb_articles,"
+            " hash_entree, modele, parametres, metriques, evaluation, publie)"
+            " VALUES (%s, %s, %s, %s, 0, 'h', 'm', '{}', '{}', %s, %s) RETURNING id",
+            (
+                run_end,
+                run_end,
+                run_end - timedelta(days=1),
+                run_end,
+                json.dumps({"version": version}),
+                publie,
+            ),
+        ).fetchone()["id"]
+
+    run_id = add_run(True, "v-production")
+    theme_id = conn.execute(
+        "INSERT INTO themes (run_id, nom, mots_cles, taille) VALUES (%s, 'Tempête',"
+        " ARRAY['vent'], 3) RETURNING id",
+        (run_id,),
+    ).fetchone()["id"]
+    for i in range(4):
+        conn.execute(
+            "INSERT INTO articles_propres (id, source, lien, titre, extrait, publie_le,"
+            " cle_titre, brut, traite_le) VALUES (%s, 'Ouest-France', %s, %s, '', %s,"
+            " 't', 'b', %s)",
+            (f"a{i}", f"https://e.fr/{i}", f"Titre {i}", NOW - timedelta(hours=1), NOW),
+        )
+        conn.execute(
+            "INSERT INTO articles_themes VALUES (%s, %s, %s, %s)",
+            (run_id, f"a{i}", None if i == 3 else theme_id, None if i == 3 else 0.9),
+        )
+    add_run(False, "v-essai-ci")  # plus récent, mais jamais publié : ignoré
+
+    store = PostgresEditionStore(conn)
+    assert store.latest_published_run()["version"] == "v-production"
+    config = load_config(Path(__file__).parents[1] / "config" / "edition.yaml")
+    config["controles"] |= {"articles_min": 4, "sources_min": 1}
+    publisher = LocalPublisher(tmp_path / "site", tmp_path / "refusees")
+    result = run_edition(store, publisher, config, clock=lambda: NOW, deadline=False)
+
+    assert result["statut"] == "publiee"
+    row = conn.execute("SELECT * FROM editions").fetchone()
+    assert (row["run_id"], row["statut"], row["version_modele"]) == (
+        run_id,
+        "publiee",
+        "v-production",
+    )
+    assert row["couverture"]["articles"] == 4 and row["couverture"]["sources_pqr"] == 1
+    assert len(row["controles"]) == 7 and row["chemin"] == "editions/2026-10-22.html"
+    assert "Titre 0" in (tmp_path / "site" / "index.html").read_text()
