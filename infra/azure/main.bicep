@@ -115,10 +115,16 @@ resource database 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-0
 var databaseUrl = 'postgresql://${dbAdmin}:${uriComponent(dbPassword)}@${db.properties.fullyQualifiedDomainName}:5432/${database.name}?sslmode=require'
 
 // --- Environnement Container Apps (consommation : payé à la seconde d'exécution) ------
+// Profils de charge explicites : sans eux, Azure crée un environnement « express », qui ne
+// sait pas monter un partage Azure Files (erreur ExpressEnvironmentResourceNotSupported,
+// 19/12/2026). Le profil Consumption reste facturé à la seconde, avec la même franchise.
 resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: '${prefix}-env'
   location: location
   properties: {
+    workloadProfiles: [
+      { name: 'Consumption', workloadProfileType: 'Consumption' }
+    ]
     appLogsConfiguration: {
       destination: 'log-analytics'
       logAnalyticsConfiguration: {
@@ -179,6 +185,7 @@ resource collecteJob 'Microsoft.App/jobs@2024-03-01' = {
   location: location
   properties: {
     environmentId: env.id
+    workloadProfileName: 'Consumption'
     configuration: {
       triggerType: 'Schedule'
       replicaTimeout: 900
@@ -215,6 +222,7 @@ resource editionJob 'Microsoft.App/jobs@2024-03-01' = {
   location: location
   properties: {
     environmentId: env.id
+    workloadProfileName: 'Consumption'
     configuration: {
       triggerType: 'Schedule'
       replicaTimeout: 1800

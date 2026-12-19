@@ -4,6 +4,17 @@ Une entrée par incident ou par geste d'exploitation : date, ce qui s'est passé
 fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
 (`docs/exploitation.md`) y note aussi, une fois par semaine, le coût Azure consommé.
 
+## 2026-12-19 — Premier déploiement Azure en échec : environnement « express » (Riad)
+
+- **Ce qui s'est passé** : `deploy.sh` crée le budget et le groupe `gazette-prod`, puis échoue
+  à l'étape 4/5 : `ExpressEnvironmentResourceNotSupported`, « 'Storage' resources are not
+  supported on express environments ». Sans profil de charge déclaré, Azure a créé un
+  environnement Container Apps « express », qui ne monte pas encore de partage Azure Files.
+- **Ce qu'on a fait** : diagnostic à partir du message d'erreur et de la documentation
+  Container Apps express.
+- **Ce qu'on a changé** : `infra/azure/main.bicep` déclare le profil `Consumption` (même
+  facturation à la seconde) ; suppression de l'environnement express, puis redéploiement.
+
 ## 2026-12-19 — Abonnement Azure ouvert, région choisie (Riad)
 
 - **Ce qui s'est passé** : abonnement Azure for Students activé (100 $, valable jusqu'au

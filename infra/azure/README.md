@@ -44,6 +44,15 @@ de choisir une configuration tant que le registre n'a pas de version en producti
 d'amorçage puis promotion) ; d'ici là, l'édition est refusée par `E07_themes_du_jour`,
 avec une trace dans la table `editions`, ce qui est le comportement attendu.
 
+## Incident du 19/12/2026 : environnement « express »
+
+Premier déploiement en échec : `ExpressEnvironmentResourceNotSupported` (« 'Storage' resources
+are not supported on express environments »). Sans `workloadProfiles`, Azure crée désormais un
+environnement Container Apps « express », qui ne monte pas encore Azure Files. Correction :
+profil `Consumption` explicite (`main.bicep`). L'environnement express déjà créé ne peut pas
+changer de type : le supprimer (`az containerapp env delete -n gazette-env -g gazette-prod --yes`)
+puis relancer `deploy.sh`.
+
 ## Supprimer
 
 `az group delete -n gazette-prod` supprime tout sauf le budget (abonnement) :
