@@ -46,12 +46,19 @@ avec une trace dans la table `editions`, ce qui est le comportement attendu.
 
 ## Incident du 19/12/2026 : environnement « express »
 
-Premier déploiement en échec : `ExpressEnvironmentResourceNotSupported` (« 'Storage' resources
-are not supported on express environments »). Sans `workloadProfiles`, Azure crée désormais un
-environnement Container Apps « express », qui ne monte pas encore Azure Files. Correction :
-profil `Consumption` explicite (`main.bicep`). L'environnement express déjà créé ne peut pas
-changer de type : le supprimer (`az containerapp env delete -n gazette-env -g gazette-prod --yes`)
-puis relancer `deploy.sh`.
+Premiers déploiements en échec : `ExpressEnvironmentResourceNotSupported` (« 'Storage' resources
+are not supported on express environments »). Depuis octobre 2026, Azure crée un environnement
+Container Apps « express » quand le mode n'est pas demandé ; express refuse les jobs et Azure
+Files. Ajouter des profils de charge ne suffit pas : le mode se lit et se fixe avec
+`properties.environmentMode`, exposé à partir de l'API `2026-07-01` (`main.bicep` :
+`environmentMode: 'WorkloadProfiles'`). Un environnement déjà créé en express ne change pas de
+mode : le supprimer puis relancer `deploy.sh`.
+
+```sh
+az containerapp env delete -n gazette-env -g gazette-prod --yes
+az rest --method get --query properties.environmentMode --url \
+  "https://management.azure.com/subscriptions/$(az account show --query id -o tsv)/resourceGroups/gazette-prod/providers/Microsoft.App/managedEnvironments/gazette-env?api-version=2026-07-01"
+```
 
 ## Supprimer
 

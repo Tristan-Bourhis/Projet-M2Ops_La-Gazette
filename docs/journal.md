@@ -12,8 +12,11 @@ fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
   environnement Container Apps « express », qui ne monte pas encore de partage Azure Files.
 - **Ce qu'on a fait** : diagnostic à partir du message d'erreur et de la documentation
   Container Apps express.
-- **Ce qu'on a changé** : `infra/azure/main.bicep` déclare le profil `Consumption` (même
-  facturation à la seconde) ; suppression de l'environnement express, puis redéploiement.
+- **Ce qu'on a changé** : premier correctif (profil `Consumption` déclaré) insuffisant :
+  l'environnement recréé avait bien le profil, mais restait en mode express, invisible avec
+  l'API 2024-03-01. Correctif : API `2026-07-01` et `environmentMode: 'WorkloadProfiles'`
+  dans `infra/azure/main.bicep`, suppression de l'environnement, redéploiement. Leçon : lire
+  la liste des opérations en échec (`az deployment operation group list`) avant de corriger.
 
 ## 2026-12-19 — Abonnement Azure ouvert, région choisie (Riad)
 

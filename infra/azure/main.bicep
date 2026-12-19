@@ -115,13 +115,16 @@ resource database 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-0
 var databaseUrl = 'postgresql://${dbAdmin}:${uriComponent(dbPassword)}@${db.properties.fullyQualifiedDomainName}:5432/${database.name}?sslmode=require'
 
 // --- Environnement Container Apps (consommation : payé à la seconde d'exécution) ------
-// Profils de charge explicites : sans eux, Azure crée un environnement « express », qui ne
-// sait pas monter un partage Azure Files (erreur ExpressEnvironmentResourceNotSupported,
-// 19/12/2026). Le profil Consumption reste facturé à la seconde, avec la même franchise.
-resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
+// Mode explicite : depuis la disponibilité générale d'« express » (octobre 2026), Azure crée
+// un environnement express quand le mode n'est pas précisé, et express refuse les jobs et
+// les partages Azure Files (ExpressEnvironmentResourceNotSupported, 19/12/2026). Seule une
+// version d'API récente (2026-07-01) expose environmentMode. Le profil Consumption reste
+// facturé à la seconde, avec la même franchise mensuelle.
+resource env 'Microsoft.App/managedEnvironments@2026-07-01' = {
   name: '${prefix}-env'
   location: location
   properties: {
+    environmentMode: 'WorkloadProfiles'
     workloadProfiles: [
       { name: 'Consumption', workloadProfileType: 'Consumption' }
     ]
