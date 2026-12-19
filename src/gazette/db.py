@@ -287,6 +287,12 @@ class PostgresEditionStore:
             row["nom"]: row["type"] for row in self.conn.execute("SELECT nom, type FROM sources")
         }
 
+    def published_days(self):
+        rows = self.conn.execute(
+            "SELECT DISTINCT date_edition FROM editions WHERE statut = 'publiee'"
+        )
+        return sorted(row["date_edition"] for row in rows)
+
     def record_edition(self, row):
         self.conn.execute(
             "INSERT INTO editions (date_edition, run_id, statut, genere_le, publie_le,"

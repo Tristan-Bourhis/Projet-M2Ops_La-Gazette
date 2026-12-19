@@ -1,0 +1,251 @@
+// La Gazette : production Azure (TD 7). Choix et coûts : docs/infra.md.
+// Déploiement : sh infra/azure/deploy.sh (README.md à côté). Aucune ressource cliquée.
+targetScope = 'resourceGroup'
+
+@description('Spain Central : seule région européenne autorisée avec Container Apps et PostgreSQL (docs/infra.md).')
+param location string = 'spaincentral'
+
+@description('Préfixe des noms de ressources.')
+param prefix string = 'gazette'
+
+@description('Image publiée par la CI sur GHCR, avec son tag horodaté (jamais latest).')
+param image string
+
+@description('Compte administrateur PostgreSQL.')
+param dbAdmin string = 'gazette'
+
+@secure()
+@description('Mot de passe PostgreSQL : jamais dans Git, passé au déploiement.')
+param dbPassword string
+
+@description('Version de PostgreSQL du serveur flexible.')
+param pgVersion string = '16'
+
+@secure()
+@description('Webhook Discord des alertes qualité (facultatif).')
+param alertWebhookUrl string = ''
+
+@description('Utilisateur GHCR, seulement si le paquet est privé.')
+param registryUser string = ''
+
+@secure()
+@description('Jeton GHCR (read:packages), seulement si le paquet est privé.')
+param registryPassword string = ''
+
+@description('Fin de validité du jeton SAS d\'écriture du site (renouveler en redéployant).')
+param sasExpiry string = '2027-12-31T00:00:00Z'
+
+var suffix = uniqueString(resourceGroup().id)
+var storageName = take('${prefix}${suffix}', 24)
+
+// --- Journaux des jobs : plafond quotidien pour protéger le crédit -------------------
+resource logs 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: '${prefix}-logs'
+  location: location
+  properties: {
+    sku: { name: 'PerGB2018' }
+    retentionInDays: 30
+    workspaceCapping: { dailyQuotaGb: json('0.1') }
+  }
+}
+
+// --- Stockage : partage /data (bronze, rapports, encodeurs) et site statique $web -----
+resource storage 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: storageName
+  location: location
+  sku: { name: 'Standard_LRS' }
+  kind: 'StorageV2'
+  properties: {
+    accessTier: 'Hot'
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+    allowBlobPublicAccess: false
+  }
+}
+
+resource fileService 'Microsoft.Storage/storageAccounts/fileServices@2023-05-01' = {
+  parent: storage
+  name: 'default'
+}
+
+resource dataShare 'Microsoft.Storage/storageAccounts/fileServices/shares@2023-05-01' = {
+  parent: fileService
+  name: 'data'
+  properties: { shareQuota: 10 }
+}
+
+// Jeton d'écriture limité au conteneur du site ($web) : création et écriture, rien d'autre.
+var siteSas = storage.listServiceSas('2023-05-01', {
+  canonicalizedResource: '/blob/${storage.name}/$web'
+  signedResource: 'c'
+  signedPermission: 'cw'
+  signedProtocol: 'https'
+  signedExpiry: sasExpiry
+}).serviceSasToken
+
+// --- Base PostgreSQL managée : B1ms, sauvegardes 7 jours -----------------------------
+resource db 'Microsoft.DBforPostgreSQL/flexibleServers@2024-08-01' = {
+  name: '${prefix}-db-${suffix}'
+  location: location
+  sku: { name: 'Standard_B1ms', tier: 'Burstable' }
+  properties: {
+    version: pgVersion
+    administratorLogin: dbAdmin
+    administratorLoginPassword: dbPassword
+    storage: { storageSizeGB: 32, autoGrow: 'Disabled' }
+    backup: { backupRetentionDays: 7, geoRedundantBackup: 'Disabled' }
+    highAvailability: { mode: 'Disabled' }
+    network: { publicNetworkAccess: 'Enabled' }
+  }
+}
+
+// 0.0.0.0 : seuls les services Azure (nos jobs) passent le pare-feu ; mot de passe + TLS.
+resource dbAllowAzure 'Microsoft.DBforPostgreSQL/flexibleServers/firewallRules@2024-08-01' = {
+  parent: db
+  name: 'AllowAllAzureServicesAndResourcesWithinAzureIps'
+  properties: { startIpAddress: '0.0.0.0', endIpAddress: '0.0.0.0' }
+}
+
+resource database 'Microsoft.DBforPostgreSQL/flexibleServers/databases@2024-08-01' = {
+  parent: db
+  name: 'gazette'
+  properties: { charset: 'UTF8', collation: 'en_US.utf8' }
+}
+
+var databaseUrl = 'postgresql://${dbAdmin}:${uriComponent(dbPassword)}@${db.properties.fullyQualifiedDomainName}:5432/${database.name}?sslmode=require'
+
+// --- Environnement Container Apps (consommation : payé à la seconde d'exécution) ------
+resource env 'Microsoft.App/managedEnvironments@2024-03-01' = {
+  name: '${prefix}-env'
+  location: location
+  properties: {
+    appLogsConfiguration: {
+      destination: 'log-analytics'
+      logAnalyticsConfiguration: {
+        customerId: logs.properties.customerId
+        sharedKey: logs.listKeys().primarySharedKey
+      }
+    }
+  }
+}
+
+resource envStorage 'Microsoft.App/managedEnvironments/storages@2024-03-01' = {
+  parent: env
+  name: 'data'
+  properties: {
+    azureFile: {
+      accountName: storage.name
+      accountKey: storage.listKeys().keys[0].value
+      shareName: dataShare.name
+      accessMode: 'ReadWrite'
+    }
+  }
+}
+
+var secrets = concat(
+  [
+    { name: 'database-url', value: databaseUrl }
+    { name: 'site-blob-sas', value: siteSas }
+  ],
+  empty(alertWebhookUrl) ? [] : [{ name: 'alert-webhook-url', value: alertWebhookUrl }],
+  empty(registryPassword) ? [] : [{ name: 'registry-password', value: registryPassword }]
+)
+
+var registries = empty(registryUser)
+  ? []
+  : [{ server: 'ghcr.io', username: registryUser, passwordSecretRef: 'registry-password' }]
+
+var jobEnv = concat(
+  [
+    { name: 'DATABASE_URL', secretRef: 'database-url' }
+    { name: 'SITE_BLOB_URL', value: '${storage.properties.primaryEndpoints.blob}$web' }
+    { name: 'SITE_BLOB_SAS', secretRef: 'site-blob-sas' }
+    { name: 'SITE_PUBLIC_URL', value: storage.properties.primaryEndpoints.web }
+  ],
+  empty(alertWebhookUrl) ? [] : [{ name: 'ALERT_WEBHOOK_URL', secretRef: 'alert-webhook-url' }]
+)
+
+// Le conteneur tourne en UID 10001 (Dockerfile) : le partage lui appartient.
+var dataVolume = {
+  name: 'data'
+  storageType: 'AzureFile'
+  storageName: envStorage.name
+  mountOptions: 'uid=10001,gid=10001,dir_mode=0750,file_mode=0640'
+}
+
+// Collecte + nettoyage toutes les 30 min ; un passage dure quelques secondes.
+resource collecteJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: '${prefix}-collecte'
+  location: location
+  properties: {
+    environmentId: env.id
+    configuration: {
+      triggerType: 'Schedule'
+      replicaTimeout: 900
+      replicaRetryLimit: 0
+      scheduleTriggerConfig: {
+        cronExpression: '*/30 * * * *'
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      secrets: secrets
+      registries: registries
+    }
+    template: {
+      containers: [
+        {
+          name: 'collecte'
+          image: image
+          command: ['python', '-m', 'gazette.jobs']
+          args: ['collecte']
+          env: jobEnv
+          resources: { cpu: json('0.5'), memory: '1Gi' }
+          volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
+        }
+      ]
+      volumes: [dataVolume]
+    }
+  }
+}
+
+// Édition : cron en UTC à 5 h et 6 h ; le job ne travaille qu'à 7 h heure de Paris
+// (src/gazette/jobs.py), ce qui absorbe le changement d'heure sans geste humain.
+resource editionJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: '${prefix}-edition'
+  location: location
+  properties: {
+    environmentId: env.id
+    configuration: {
+      triggerType: 'Schedule'
+      replicaTimeout: 1800
+      replicaRetryLimit: 0
+      scheduleTriggerConfig: {
+        cronExpression: '0 5,6 * * *'
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      secrets: secrets
+      registries: registries
+    }
+    template: {
+      containers: [
+        {
+          name: 'edition'
+          image: image
+          command: ['sh', '/app/bin/start-model', 'python', '-m', 'gazette.jobs']
+          args: ['edition']
+          env: jobEnv
+          resources: { cpu: json('2.0'), memory: '4Gi' }
+          volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
+        }
+      ]
+      volumes: [dataVolume]
+    }
+  }
+}
+
+output storageAccount string = storage.name
+output siteUrl string = storage.properties.primaryEndpoints.web
+output databaseHost string = db.properties.fullyQualifiedDomainName
+output collecteJob string = collecteJob.name
+output editionJob string = editionJob.name

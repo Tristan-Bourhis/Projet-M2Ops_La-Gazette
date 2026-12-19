@@ -11,12 +11,14 @@ import html
 import logging
 import os
 import tempfile
+import time as clock_time
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
+import httpx
 import yaml
 
 from gazette.quality import Check
@@ -51,6 +53,7 @@ class EditionStore(Protocol):
     def theme_rows(self, run_id: int) -> tuple[list[dict], list[dict]]: ...
     def source_types(self) -> dict[str, str]: ...
     def record_edition(self, row: dict) -> None: ...
+    def published_days(self) -> list: ...
 
 
 @dataclass
@@ -74,6 +77,9 @@ class MemoryEditionStore:
 
     def record_edition(self, row):
         self.editions.append(row)
+
+    def published_days(self):
+        return sorted({e["date_edition"] for e in self.editions if e["statut"] == "publiee"})
 
 
 # --- Génération -------------------------------------------------------------------------
@@ -366,27 +372,78 @@ def _write_atomic(path: Path, text: str) -> None:
     os.replace(stream.name, path)
 
 
-class LocalPublisher:
-    """Site statique dans un dossier : index.html (URL stable), editions/AAAA-MM-JJ.html
-    (archive), archives.html (liste). Les éditions refusées vont dans un autre dossier,
-    jamais publié, pour comprendre le refus."""
+class LocalSite:
+    """Site statique dans un dossier (poste local, tests)."""
 
-    def __init__(self, site: Path, refused: Path):
+    def __init__(self, root: Path):
+        self.root = root
+
+    def write(self, path: str, text: str, cache_seconds: int) -> None:
+        _write_atomic(self.root / path, text)
+
+    def url(self, path: str) -> str:
+        return str(self.root / path)
+
+
+class BlobSite:
+    """Site statique d'un compte de stockage Azure (conteneur $web), écrit par l'API REST.
+
+    container_url : https://<compte>.blob.core.windows.net/$web ; sas : jeton SAS du
+    conteneur (écriture seule, secret du job). Un dépôt de blob est atomique : un lecteur
+    voit l'ancienne ou la nouvelle page, jamais un mélange."""
+
+    def __init__(self, container_url: str, sas: str, public_url: str = "", client=None):
+        self.container_url = container_url.rstrip("/")
+        self.sas = sas.lstrip("?")
+        self.public_url = public_url.rstrip("/")
+        self.client = client or httpx.Client(timeout=30)
+
+    def write(self, path: str, text: str, cache_seconds: int) -> None:
+        headers = {
+            "x-ms-blob-type": "BlockBlob",
+            "x-ms-blob-content-type": "text/html; charset=utf-8",
+            "x-ms-blob-cache-control": f"public, max-age={cache_seconds}",
+        }
+        url = f"{self.container_url}/{path}?{self.sas}"
+        for attempt in range(4):  # 1, 2, 4 s : même politesse que la collecte
+            try:
+                response = self.client.put(url, content=text.encode("utf-8"), headers=headers)
+            except httpx.TransportError:
+                if attempt == 3:
+                    raise
+            else:
+                if response.status_code < 500 or attempt == 3:
+                    response.raise_for_status()
+                    return
+            clock_time.sleep(2**attempt)
+
+    def url(self, path: str) -> str:
+        return f"{self.public_url}/{path}" if self.public_url else path
+
+
+class Publisher:
+    """index.html (URL stable), editions/AAAA-MM-JJ.html (archive), archives.html (liste,
+    tirée de la table editions). Les éditions refusées vont dans un dossier jamais publié."""
+
+    def __init__(self, site, refused: Path):
         self.site, self.refused = site, refused
 
-    def publish(self, day, page: str) -> str:
+    def publish(self, day, page: str, days) -> str:
         relative = f"editions/{day.isoformat()}.html"
-        _write_atomic(
-            self.site / relative, page.replace('href="archives.html"', 'href="../archives.html"')
+        archived = page.replace('href="archives.html"', 'href="../archives.html"')
+        # Archive d'abord : si l'index échoue ensuite, rien n'est perdu.
+        self.site.write(relative, archived, cache_seconds=86400)
+        self.site.write("index.html", page, cache_seconds=300)
+        links = "".join(
+            f'<li><a href="editions/{d.isoformat()}.html">{d.isoformat()}</a></li>'
+            for d in sorted(set(days) | {day}, reverse=True)
         )
-        _write_atomic(self.site / "index.html", page)
-        days = sorted((p.stem for p in (self.site / "editions").glob("*.html")), reverse=True)
-        links = "".join(f'<li><a href="editions/{d}.html">{d}</a></li>' for d in days)
-        _write_atomic(
-            self.site / "archives.html",
+        self.site.write(
+            "archives.html",
             '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8">'
             "<title>La Gazette — archives</title></head><body><h1>Archives de La Gazette</h1>"
             f'<p><a href="index.html">Édition du jour</a></p><ul>{links}</ul></body></html>\n',
+            cache_seconds=300,
         )
         return relative
 
@@ -394,6 +451,10 @@ class LocalPublisher:
         path = self.refused / f"{day.isoformat()}-{at.astimezone(UTC):%H%M%S}.html"
         _write_atomic(path, page)
         return str(path)
+
+
+def LocalPublisher(site: Path, refused: Path) -> Publisher:  # noqa: N802 - nom historique
+    return Publisher(LocalSite(site), refused)
 
 
 # --- Enchaînement ----------------------------------------------------------------------
@@ -418,7 +479,7 @@ def run_edition(
     checked = clock()
     published = all(check.ok for check in checks)
     if published:
-        chemin = publisher.publish(edition["date"], page)
+        chemin = publisher.publish(edition["date"], page, store.published_days())
     else:
         chemin = publisher.keep_refused(edition["date"], page, started)
     done = clock()
@@ -455,6 +516,14 @@ def run_edition(
     return row | {"chemin": chemin}
 
 
+def site_from_env(local: Path):
+    """SITE_BLOB_URL + SITE_BLOB_SAS (production Azure) ; sinon le dossier local."""
+    url, sas = os.environ.get("SITE_BLOB_URL"), os.environ.get("SITE_BLOB_SAS")
+    if url and sas:
+        return BlobSite(url, sas, os.environ.get("SITE_PUBLIC_URL", ""))
+    return LocalSite(local)
+
+
 def run_daily_edition(
     site: Path, refused: Path, deadline: bool = True, durees: dict | None = None
 ) -> dict:
@@ -468,7 +537,7 @@ def run_daily_edition(
         migrate(conn)
         return run_edition(
             PostgresEditionStore(conn),
-            LocalPublisher(site, refused),
+            Publisher(site_from_env(site), refused),
             load_config(),
             deadline=deadline,
             durees=durees,

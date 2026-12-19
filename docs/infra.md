@@ -35,14 +35,16 @@ Estimation B : collecte 1 440 exécutions × ≈ 120 s × 0,5 vCPU / 1 Gio ; enc
 **Choix : B.** Avec A, la VM consomme ≈ 38 $/mois : le crédit serait épuisé vers la
 mi-février, avant le jury. B ne paie que les minutes de calcul réellement utilisées.
 
-**Ce que B change dans le code** (à faire après validation) :
+**Ce que B change dans le code** (fait le 19/12 : `src/gazette/jobs.py`, `BlobSite` dans
+`src/gazette/edition.py`, repli SMB dans `src/gazette/bronze.py`, `infra/azure/`) :
 - Prefect `serve` (processus permanent) est remplacé par **deux jobs planifiés** : `collecte`
   toutes les 30 min et `edition-du-matin` à 7 h. Les flows Prefect tournent sans serveur
   (mode éphémère) ; l'historique est déjà en base (`runs`, `controles_qualite`, `editions`).
   Héberger le serveur Prefect coûterait un conteneur allumé en permanence (≈ 30 $/mois).
 - Le cron des jobs est exprimé en **UTC** : 7 h à Paris = 6 h UTC en hiver, 5 h UTC en été.
-  Prévoir le changement d'heure (deux déclenchements, ou mise à jour du cron par la CI).
-- `/data` devient un **partage Azure Files** monté dans les jobs.
+  Le job d'édition est déclenché à 5 h et 6 h UTC et ne travaille qu'à 7 h heure de Paris.
+- `/data` devient un **partage Azure Files** monté dans les jobs (SMB : pas de lien physique,
+  la couche bronze se replie sur une création exclusive de fichier).
 - L'édition est publiée dans le stockage du site (voir 3) au lieu d'un dossier local.
 
 ### 2. La base PostgreSQL
@@ -73,7 +75,7 @@ dans un secret, jamais dans Git).
 | **Bicep** | natif Azure, aucun fichier d'état à héberger, budget et alerte décrits dans le même fichier | propre à Azure |
 | Terraform | multi-cloud, très répandu | fichier d'état à stocker et protéger (un compte de stockage de plus) |
 
-**Choix : Bicep**, déployé par `az deployment` depuis la CI (aucune ressource « cliquée »).
+**Choix : Bicep** (`infra/azure/`), déployé par `infra/azure/deploy.sh` (aucune ressource « cliquée »).
 
 ### Alternative écartée pour l'enchaînement : GitHub Actions planifié
 
