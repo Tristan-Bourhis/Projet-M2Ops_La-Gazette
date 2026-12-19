@@ -220,6 +220,9 @@ resource collecteJob 'Microsoft.App/jobs@2024-03-01' = {
 
 // Édition : cron en UTC à 5 h et 6 h ; le job ne travaille qu'à 7 h heure de Paris
 // (src/gazette/jobs.py), ce qui absorbe le changement d'heure sans geste humain.
+// L'encodeur est lu dans l'image (HF_HOME=/opt/hf, Dockerfile) : bin/start-model n'est pas
+// utilisé ici, car le cache Hugging Face contient des liens symboliques qu'un partage Azure
+// Files (SMB) ne sait pas créer (plantage avant Python, 19/12/2026).
 resource editionJob 'Microsoft.App/jobs@2024-03-01' = {
   name: '${prefix}-edition'
   location: location
@@ -243,7 +246,7 @@ resource editionJob 'Microsoft.App/jobs@2024-03-01' = {
         {
           name: 'edition'
           image: image
-          command: ['sh', '/app/bin/start-model', 'python', '-m', 'gazette.jobs']
+          command: ['python', '-m', 'gazette.jobs']
           args: ['edition']
           env: jobEnv
           resources: { cpu: json('2.0'), memory: '4Gi' }
@@ -279,7 +282,7 @@ resource editionEssaiJob 'Microsoft.App/jobs@2024-03-01' = {
         {
           name: 'edition'
           image: image
-          command: ['sh', '/app/bin/start-model', 'python', '-m', 'gazette.jobs']
+          command: ['python', '-m', 'gazette.jobs']
           args: ['edition', '--essai']
           env: jobEnv
           resources: { cpu: json('2.0'), memory: '4Gi' }

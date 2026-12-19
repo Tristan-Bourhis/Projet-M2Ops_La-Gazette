@@ -46,6 +46,10 @@ mi-février, avant le jury. B ne paie que les minutes de calcul réellement util
 - `/data` devient un **partage Azure Files** monté dans les jobs (SMB : pas de lien physique,
   la couche bronze se replie sur une création exclusive de fichier).
 - L'édition est publiée dans le stockage du site (voir 3) au lieu d'un dossier local.
+- L'encodeur est lu dans l'image (`/opt/hf`), sans copie vers `/data` : le cache Hugging Face
+  utilise des liens symboliques, que le partage SMB refuse. Conséquence pour le retour arrière
+  (`docs/mlops.md`) : revenir à une version dont l'encodeur diffère se fait en redéployant
+  l'image qui l'embarque (les images restent sur GHCR, une par commit).
 
 ### 2. La base PostgreSQL
 

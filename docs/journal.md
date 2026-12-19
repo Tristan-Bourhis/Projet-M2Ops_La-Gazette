@@ -4,6 +4,21 @@ Une entrée par incident ou par geste d'exploitation : date, ce qui s'est passé
 fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
 (`docs/exploitation.md`) y note aussi, une fois par semaine, le coût Azure consommé.
 
+## 2026-12-19 — Mise en service Azure ; premier essai d'édition en échec (Riad)
+
+- **Ce qui s'est passé** : déploiement complet réussi (`infra/azure/deploy.sh`, image
+  `20261219182439-5e5fe0a`). URL stable : https://gazettevvly5wbdxgfzg.z43.web.core.windows.net/.
+  Première collecte lancée à la main : réussie en 1 min 14 s (19:08:57 → 19:10:11 UTC,
+  téléchargement de l'image compris), 8 sources, 295 articles propres. Premier essai de
+  l'enchaînement d'édition (`gazette-edition-essai`) : exécution en échec, aucune ligne dans la
+  table `editions` (plantage avant l'édition, pas un refus des contrôles).
+- **Ce qu'on a fait** : comparaison des deux jobs : seul l'édition passe par `bin/start-model`,
+  qui copie le cache Hugging Face (liens symboliques) vers le partage Azure Files (SMB), qui
+  ne les accepte pas. Journaux Log Analytics pas encore disponibles au moment du diagnostic.
+- **Ce qu'on a changé** : les jobs d'édition lisent l'encodeur dans l'image, sans
+  `start-model` (`infra/azure/main.bicep`) ; ajout du job manuel `gazette-edition-essai`
+  (changer les arguments d'un job planifié au lancement oblige à redécrire tout le conteneur).
+
 ## 2026-12-19 — Premier déploiement Azure en échec : environnement « express » (Riad)
 
 - **Ce qui s'est passé** : `deploy.sh` crée le budget et le groupe `gazette-prod`, puis échoue
