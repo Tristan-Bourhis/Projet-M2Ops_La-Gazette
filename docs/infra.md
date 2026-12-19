@@ -1,7 +1,7 @@
 # Infrastructure de production (TD 7)
 
-> État : **proposition à valider par l'équipe**, rédigée le 8/12/2026 avant l'ouverture de
-> l'abonnement. Les prix sont des estimations publiques (sources en bas) : ils seront
+> État : **proposition à valider par l'équipe**, rédigée le 8/12/2026 ; abonnement ouvert et
+> région vérifiée le 19/12/2026. Les prix sont des estimations publiques (sources en bas) : ils seront
 > remplacés par le **coût réel** lu dans la gestion des coûts de l'abonnement.
 
 ## Ce dont la gazette a besoin
@@ -101,14 +101,31 @@ avec des notifications par e-mail à l'équipe à **50 %, 80 % et 100 %** du ré
 du prévisionnel**. 20 $ laissent de la marge si la gratuité PostgreSQL ne s'applique pas,
 tout en signalant vite une ressource oubliée (une VM laissée allumée, par exemple).
 
-## Région
+## Région : Spain Central (`spaincentral`)
 
-Les abonnements Azure for Students n'autorisent qu'une liste restreinte de régions
-(stratégie « Allowed resource deployment regions »). **À vérifier dans le portail avant
-de déployer** : Stratégie → Affectations → *Allowed resource deployment regions*.
-Préférence : une région européenne parmi celles autorisées (France Central, West Europe,
-Sweden Central…), pour la latence et pour garder les données dans l'UE, à condition que
-Container Apps et PostgreSQL flexible y soient disponibles.
+L'abonnement Azure for Students (ouvert le 19/12/2026, 100 $ jusqu'au 19/12/2027) n'autorise
+que cinq régions (stratégie « Allowed resource deployment regions », lue avec
+`az policy assignment list`). Vérification des deux services indispensables, le 19/12/2026 :
+
+| Région autorisée | Container Apps | PostgreSQL flexible | Décision |
+|---|---|---|---|
+| `germanywestcentral` (Francfort) | oui | **bloqué** (« Provisioning is restricted in this region », `OfferRestricted`) | écartée |
+| `spaincentral` (Madrid) | oui | oui, B1ms proposé | **retenue** |
+| `austriaeast` (Vienne) | oui | oui | repli si Spain Central pose problème |
+| `denmarkeast` | **absent** | oui | écartée |
+| `northcentralus` (États-Unis) | oui | oui | écartée : hors UE, latence |
+
+France Central n'est pas autorisée. Spain Central garde les données dans l'UE, avec une
+latence faible depuis la France. Toutes les ressources sont dans cette région (pas de trafic
+facturé entre régions).
+
+Commandes de vérification (Cloud Shell) :
+
+```sh
+az policy assignment list --query "[].{nom:displayName, regions:parameters.listOfAllowedLocations.value}"
+az postgres flexible-server list-skus -l spaincentral -o json | grep -c Standard_B1ms
+az provider show -n Microsoft.App --query "resourceTypes[?resourceType=='managedEnvironments'].locations[]"
+```
 
 ## Inventaire des ressources
 
@@ -117,7 +134,7 @@ coûts (le responsable d'exploitation le note dans `docs/journal.md`).
 
 | Ressource | Nom | Région | Taille | Réseau | Coût estimé | Coût consommé | Ce que la gazette en utilise |
 |---|---|---|---|---|---|---|---|
-| Groupe de ressources | | | — | — | 0 $ | | conteneur logique |
+| Groupe de ressources | | spaincentral | — | — | 0 $ | | conteneur logique |
 | Environnement Container Apps | | | consommation | | 0 $ | | exécute les jobs |
 | Job `collecte` | | | 0,5 vCPU / 1 Gio | sortant vers les flux RSS | 0 $ | | toutes les 30 min |
 | Job `edition-du-matin` | | | 2 vCPU / 4 Gio | | 0 $ | | une fois par jour |

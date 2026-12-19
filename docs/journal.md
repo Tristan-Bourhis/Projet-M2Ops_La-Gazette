@@ -4,6 +4,17 @@ Une entrée par incident ou par geste d'exploitation : date, ce qui s'est passé
 fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
 (`docs/exploitation.md`) y note aussi, une fois par semaine, le coût Azure consommé.
 
+## 2026-12-19 — Abonnement Azure ouvert, région choisie (Riad)
+
+- **Ce qui s'est passé** : abonnement Azure for Students activé (100 $, valable jusqu'au
+  19/12/2027, coût consommé : 0 $). Seules cinq régions sont autorisées par la stratégie de
+  l'abonnement ; PostgreSQL flexible est bloqué en Germany West Central (`OfferRestricted`).
+- **Ce qu'on a fait** : enregistrement des fournisseurs `Microsoft.App`,
+  `Microsoft.DBforPostgreSQL`, `Microsoft.OperationalInsights`, `Microsoft.CloudShell` ;
+  vérification région par région de Container Apps et de PostgreSQL B1ms.
+- **Ce qu'on a changé** : région retenue **Spain Central** (repli : Austria East), notée dans
+  `docs/infra.md`. Aucune ressource créée pour l'instant.
+
 ## 2026-12-08 — Édition de 7 h : générateur, contrôles et choix d'infrastructure (Riad)
 
 - **Ce qui s'est passé** : début du TD 7. Export du dernier run publié (run 6) depuis la
