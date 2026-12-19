@@ -4,7 +4,7 @@ Choix des services, région et coûts : `docs/infra.md`. Tout est décrit ici, e
 
 | Fichier | Contenu |
 |---|---|
-| `main.bicep` | groupe `gazette-prod` : PostgreSQL flexible B1ms, compte de stockage (partage `/data` + site `$web`), Log Analytics plafonné, environnement Container Apps, jobs `gazette-collecte` et `gazette-edition` |
+| `main.bicep` | groupe `gazette-prod` : PostgreSQL flexible B1ms, compte de stockage (partage `/data` + site `$web`), Log Analytics plafonné, environnement Container Apps, jobs `gazette-collecte`, `gazette-edition` (planifiés) et `gazette-edition-essai` (manuel) |
 | `budget.bicep` | budget mensuel de 20 $ sur l'abonnement, alertes à 50/80/100 % (réel) et 100 % (prévisionnel) |
 | `deploy.sh` | enchaîne les deux déploiements et active le site statique ; rejouable |
 
@@ -30,8 +30,7 @@ n'est écrit nulle part dans le dépôt : le garder dans un gestionnaire de mots
 ## Lancer un job à la main
 
 ```sh
-az containerapp job start -n gazette-edition -g gazette-prod \
-  --args "edition --essai"            # essai immédiat : E06 (7 h 30) non applicable
+az containerapp job start -n gazette-edition-essai -g gazette-prod   # essai : E06 non applicable
 az containerapp job start -n gazette-collecte -g gazette-prod
 az containerapp job execution list -n gazette-edition -g gazette-prod -o table
 ```

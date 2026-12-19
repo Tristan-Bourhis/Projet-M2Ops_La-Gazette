@@ -255,8 +255,45 @@ resource editionJob 'Microsoft.App/jobs@2024-03-01' = {
   }
 }
 
+// Édition d'essai : déclenchée seulement à la main (relance après panne, test en conditions
+// réelles) ; même image et mêmes secrets, contrôle de 7 h 30 non applicable.
+resource editionEssaiJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: '${prefix}-edition-essai'
+  location: location
+  properties: {
+    environmentId: env.id
+    workloadProfileName: 'Consumption'
+    configuration: {
+      triggerType: 'Manual'
+      replicaTimeout: 1800
+      replicaRetryLimit: 0
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      secrets: secrets
+      registries: registries
+    }
+    template: {
+      containers: [
+        {
+          name: 'edition'
+          image: image
+          command: ['sh', '/app/bin/start-model', 'python', '-m', 'gazette.jobs']
+          args: ['edition', '--essai']
+          env: jobEnv
+          resources: { cpu: json('2.0'), memory: '4Gi' }
+          volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
+        }
+      ]
+      volumes: [dataVolume]
+    }
+  }
+}
+
 output storageAccount string = storage.name
 output siteUrl string = storage.properties.primaryEndpoints.web
 output databaseHost string = db.properties.fullyQualifiedDomainName
 output collecteJob string = collecteJob.name
 output editionJob string = editionJob.name
+output editionEssaiJob string = editionEssaiJob.name
