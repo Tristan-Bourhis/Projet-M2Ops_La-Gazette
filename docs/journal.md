@@ -4,6 +4,21 @@ Une entrée par incident ou par geste d'exploitation : date, ce qui s'est passé
 fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
 (`docs/exploitation.md`) y note aussi, une fois par semaine, le coût Azure consommé.
 
+## 2026-12-20 — Modèle initialisé sur Azure, première édition publiée (Riad)
+
+- **Ce qui s'est passé** : la collecte a tourné seule toute la nuit (762 articles, 8 sources
+  le 20/12 à 16 h 50). L'édition planifiée de 7 h a bien été générée sans geste humain
+  (7 h 01 55 à Paris), puis **refusée** par E07 : aucune version du modèle n'était encore en
+  production sur la base neuve. Comportement attendu, tracé en table `editions` (id 2).
+- **Ce qu'on a fait** : ajout du job manuel `gazette-mlops` ; amorçage avec
+  `evaluate --window latest --promote --actor riad:amorcage-azure` : run 1, 546 articles,
+  30 thèmes, silhouette 0,153, verdict `candidat` ; version `283e984d1bf5` promue en
+  production (même configuration « B » que sur le poste de Tristan, TD 6). Essai de
+  l'enchaînement (`gazette-edition-essai`) : **édition publiée**, 30 thèmes, 559 articles,
+  sur l'URL stable https://gazettevvly5wbdxgfzg.z43.web.core.windows.net/.
+- **Ce qu'on a changé** : rien dans les seuils. Prochaine édition attendue demain à 7 h,
+  sans geste humain.
+
 ## 2026-12-19 — Mise en service Azure ; premier essai d'édition en échec (Riad)
 
 - **Ce qui s'est passé** : déploiement complet réussi (`infra/azure/deploy.sh`, image
