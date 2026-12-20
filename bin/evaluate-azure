@@ -1,0 +1,31 @@
+#!/bin/sh
+# Évaluation d'une pull request interne sur les données d'hier de la production Azure
+# (remplace le runner local bin/evaluate-ci). L'image de la branche est celle que la CI a
+# publiée au push du même commit ; le run est tracé (publie = faux) et la version candidate
+# enregistrée, jamais promue. Le job reprend ensuite l'image en service.
+set -eu
+sha="${1:?SHA du commit requis}"
+repository="$(printf '%s' "${GITHUB_REPOSITORY:?}" | tr '[:upper:]' '[:lower:]')"
+short="$(printf '%s' "$sha" | cut -c1-7)"
+
+# L'image du push peut être encore en construction : 20 min au plus.
+image=""
+for _ in $(seq 1 40); do
+  token="$(curl -fsS "https://ghcr.io/token?scope=repository:$repository:pull" |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')"
+  tag="$(curl -fsS -H "Authorization: Bearer $token" \
+    "https://ghcr.io/v2/$repository/tags/list?n=1000" |
+    python3 -c 'import json, sys; t=[x for x in json.load(sys.stdin)["tags"] or [] if x.endswith("-" + sys.argv[1])]; print(max(t) if t else "")' "$short")"
+  if [ -n "$tag" ]; then
+    image="ghcr.io/$repository:$tag"
+    break
+  fi
+  sleep 30
+done
+if [ -z "$image" ]; then
+  echo "::error::Aucune image publiée pour le commit $short : vérifier le run du push." >&2
+  exit 1
+fi
+echo "Image évaluée : $image"
+sh bin/azure-mlops "evaluate --actor ci-pr-${PR_NUMBER:-?}" "$image"
+echo "Évaluation réussie (verdict candidat) : \`$image\`" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

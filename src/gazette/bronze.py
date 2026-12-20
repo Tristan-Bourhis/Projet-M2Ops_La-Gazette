@@ -54,6 +54,16 @@ def write_raw_item(directory: Path, item: dict) -> bool:
         os.link(temporary, target)
     except FileExistsError:
         return False
+    except OSError:
+        # Partage Azure Files (SMB, production) : pas de lien physique. La création
+        # exclusive (O_EXCL) garde la règle « jamais d'écrasement » ; les jobs de collecte
+        # ne tournent jamais à deux (parallélisme 1), le fichier est donc écrit d'un trait.
+        try:
+            descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640)
+        except FileExistsError:
+            return False
+        with os.fdopen(descriptor, "w", encoding="utf-8") as out:
+            out.write(temporary.read_text(encoding="utf-8"))
     finally:
         temporary.unlink(missing_ok=True)
     return True

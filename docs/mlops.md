@@ -2,8 +2,8 @@
 
 ## Pipeline quotidien
 
-À 6 h 30 (Europe/Paris), Prefect nettoie les articles, lit **la ligne production du
-registre**, charge son encodeur et ses paramètres, puis regroupe les dernières 24 h.
+À 7 h (Europe/Paris), dans l'enchaînement `edition-du-matin` (TD 7 ; 6 h 30 jusqu'au TD 6),
+Prefect nettoie les articles, lit **la ligne production du registre**, charge son encodeur et ses paramètres, puis regroupe les dernières 24 h.
 Aucun changement de fichier YAML ne modifie directement la production.
 Sans production initialisée, le pipeline s'arrête explicitement.
 

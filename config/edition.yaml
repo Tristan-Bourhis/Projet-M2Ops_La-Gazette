@@ -1,0 +1,11 @@
+# Édition de 7 h (TD 7) : format et contrôles bloquants en sortie. Modifier par PR.
+# Une édition qui ne passe pas TOUS les contrôles n'est pas publiée (trace en table editions).
+titres_par_theme:
+  min: 3   # « trois à cinq titres » par thème
+  max: 5
+controles:
+  age_max_heures: 24        # E01 : aucun article affiché de plus de 24 h
+  articles_min: 100         # E04 : ≈ 330 à 440 articles par jour observés en novembre-décembre
+  sources_min: 6            # E05 : sur 8 ; tolère deux sources en panne
+  heure_limite: "07:30"     # E06 : génération terminée avant 7 h 30 (heure de Paris)
+  fraicheur_run_heures: 2   # E07 : les thèmes viennent du regroupement de ce matin

@@ -26,3 +26,19 @@ def test_two_passes_zero_duplicate(tmp_path):
 
 def test_source_folder_name():
     assert slugify("Dernières Nouvelles d’Alsace") == "dernieres-nouvelles-d-alsace"
+
+
+def test_share_without_hard_links_still_never_overwrites(tmp_path, monkeypatch):
+    """Azure Files (SMB) refuse os.link : repli sur une création exclusive."""
+    import os
+
+    def no_link(src, dst):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", no_link)
+    item = {"id": "abc", "source": "Le Monde", "titre": "Premier"}
+    assert write_raw_item(tmp_path, item) is True
+    assert write_raw_item(tmp_path, item | {"titre": "Second"}) is False
+    files = list((tmp_path / "le-monde").iterdir())
+    assert [f.name for f in files] == ["abc.json"]
+    assert '"Premier"' in files[0].read_text()

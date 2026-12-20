@@ -1,0 +1,103 @@
+# Journal de bord
+
+Une entrée par incident ou par geste d'exploitation : date, ce qui s'est passé, ce qu'on a
+fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
+(`docs/exploitation.md`) y note aussi, une fois par semaine, le coût Azure consommé.
+
+## 2026-12-20 — Première PR évaluée sur Azure : connexion OIDC refusée (Riad)
+
+- **Ce qui s'est passé** : PR nº 10 (TD 7). Le job « Calcul des métriques sur les données
+  d'hier » échoue en 10 s à `azure/login` : `AADSTS700213: No matching federated identity
+  record`. GitHub présente le sujet `repo:Tristan-Bourhis@76966382/Projet-M2Ops_La-Gazette@1426681833:pull_request`
+  (identifiants immuables du propriétaire et du dépôt), l'identité Azure attendait la forme
+  sans identifiants.
+- **Ce qu'on a fait** : sujet relevé dans le journal du job (ligne « subject claim »).
+- **Ce qu'on a changé** : `githubSubject` dans `infra/azure/main.bicep` (les deux
+  confiances, PR et déploiement) ; redéploiement, puis relance des jobs de la PR.
+
+## 2026-12-20 — Modèle initialisé sur Azure, première édition publiée (Riad)
+
+- **Ce qui s'est passé** : la collecte a tourné seule toute la nuit (762 articles, 8 sources
+  le 20/12 à 16 h 50). L'édition planifiée de 7 h a bien été générée sans geste humain
+  (7 h 01 55 à Paris), puis **refusée** par E07 : aucune version du modèle n'était encore en
+  production sur la base neuve. Comportement attendu, tracé en table `editions` (id 2).
+- **Ce qu'on a fait** : ajout du job manuel `gazette-mlops` ; amorçage avec
+  `evaluate --window latest --promote --actor riad:amorcage-azure` : run 1, 546 articles,
+  30 thèmes, silhouette 0,153, verdict `candidat` ; version `283e984d1bf5` promue en
+  production (même configuration « B » que sur le poste de Tristan, TD 6). Essai de
+  l'enchaînement (`gazette-edition-essai`) : **édition publiée**, 30 thèmes, 559 articles,
+  sur l'URL stable https://gazettevvly5wbdxgfzg.z43.web.core.windows.net/.
+- **Ce qu'on a changé** : rien dans les seuils. Prochaine édition attendue demain à 7 h,
+  sans geste humain.
+
+## 2026-12-19 — Mise en service Azure ; premier essai d'édition en échec (Riad)
+
+- **Ce qui s'est passé** : déploiement complet réussi (`infra/azure/deploy.sh`, image
+  `20261219182439-5e5fe0a`). URL stable : https://gazettevvly5wbdxgfzg.z43.web.core.windows.net/.
+  Première collecte lancée à la main : réussie en 1 min 14 s (19:08:57 → 19:10:11 UTC,
+  téléchargement de l'image compris), 8 sources, 295 articles propres. Premier essai de
+  l'enchaînement d'édition (`gazette-edition-essai`) : exécution en échec, aucune ligne dans la
+  table `editions` (plantage avant l'édition, pas un refus des contrôles).
+- **Ce qu'on a fait** : comparaison des deux jobs : seul l'édition passe par `bin/start-model`,
+  qui copie le cache Hugging Face (liens symboliques) vers le partage Azure Files (SMB), qui
+  ne les accepte pas. Journaux Log Analytics pas encore disponibles au moment du diagnostic.
+- **Ce qu'on a changé** : les jobs d'édition lisent l'encodeur dans l'image, sans
+  `start-model` (`infra/azure/main.bicep`) ; ajout du job manuel `gazette-edition-essai`
+  (changer les arguments d'un job planifié au lancement oblige à redécrire tout le conteneur).
+
+## 2026-12-19 — Premier déploiement Azure en échec : environnement « express » (Riad)
+
+- **Ce qui s'est passé** : `deploy.sh` crée le budget et le groupe `gazette-prod`, puis échoue
+  à l'étape 4/5 : `ExpressEnvironmentResourceNotSupported`, « 'Storage' resources are not
+  supported on express environments ». Sans profil de charge déclaré, Azure a créé un
+  environnement Container Apps « express », qui ne monte pas encore de partage Azure Files.
+- **Ce qu'on a fait** : diagnostic à partir du message d'erreur et de la documentation
+  Container Apps express.
+- **Ce qu'on a changé** : premier correctif (profil `Consumption` déclaré) insuffisant :
+  l'environnement recréé avait bien le profil, mais restait en mode express, invisible avec
+  l'API 2024-03-01. Correctif : API `2026-07-01` et `environmentMode: 'WorkloadProfiles'`
+  dans `infra/azure/main.bicep`, suppression de l'environnement, redéploiement. Leçon : lire
+  la liste des opérations en échec (`az deployment operation group list`) avant de corriger.
+
+## 2026-12-19 — Abonnement Azure ouvert, région choisie (Riad)
+
+- **Ce qui s'est passé** : abonnement Azure for Students activé (100 $, valable jusqu'au
+  19/12/2027, coût consommé : 0 $). Seules cinq régions sont autorisées par la stratégie de
+  l'abonnement ; PostgreSQL flexible est bloqué en Germany West Central (`OfferRestricted`).
+- **Ce qu'on a fait** : enregistrement des fournisseurs `Microsoft.App`,
+  `Microsoft.DBforPostgreSQL`, `Microsoft.OperationalInsights`, `Microsoft.CloudShell` ;
+  vérification région par région de Container Apps et de PostgreSQL B1ms.
+- **Ce qu'on a changé** : région retenue **Spain Central** (repli : Austria East), notée dans
+  `docs/infra.md`. Aucune ressource créée pour l'instant.
+
+## 2026-12-08 — Édition de 7 h : générateur, contrôles et choix d'infrastructure (Riad)
+
+- **Ce qui s'est passé** : début du TD 7. Export du dernier run publié (run 6) depuis la
+  base du poste de Tristan pour la maquette (`docs/maquette-edition.html`).
+- **Ce qu'on a fait** : générateur, contrôles E01-E07, archive et flow `edition-du-matin`
+  poussés sur `feat/td7-edition` (CI #52 verte, 131 tests) ; essai de bout en bout sur les
+  thèmes du run 6 rejoués : publiée en mode essai, refusée par E06 en mode normal (19 h 50),
+  comme attendu. Proposition d'infrastructure Azure dans `docs/infra.md`.
+- **Ce qu'on a changé** : rien en production ; la mise en service suivra la validation de
+  l'équipe et l'ouverture de l'abonnement Azure for Students (demande en cours de
+  validation par GitHub Education).
+
+## 2026-12-07 — CI #50 annulée après 24 h d'attente (Riad)
+
+- **Ce qui s'est passé** : fusion de la PR nº 9 (TD 6). Sur `main`, « Lint et tests » et
+  « Build et publication GHCR » réussissent, mais « Promotion et déploiement » attend le
+  runner self-hosted du poste de Tristan, éteint ; GitHub annule le job après 1 j 0 h 5 min.
+- **Ce qu'on a fait** : diagnostic dans l'onglet Actions ; pas de relance tant que le poste
+  est éteint (le job attendrait encore 24 h).
+- **Ce qu'on a changé** : à relancer (« Re-run failed jobs ») quand le runner est en ligne.
+  La dépendance à un poste personnel est l'un des arguments de `docs/infra.md`.
+
+## 2026-12-06 → 2026-12-08 — Aucune édition, aucun run de thèmes (Riad)
+
+- **Ce qui s'est passé** : le dernier run publié est le run 6 (fenêtre close le 6/12 à
+  13 h 27, lancé à la main). Aucun run les 7 et 8/12 : poste de collecte éteint pendant la
+  période en entreprise. Pas de collecte non plus pendant ces jours.
+- **Ce qu'on a fait** : constat lors de la reprise du TD 7.
+- **Ce qu'on a changé** : rien pour l'instant ; la mise en production sur Azure supprime la
+  dépendance au poste. Les articles de ces jours ne sont pas récupérables (flux RSS courts :
+  10 à 100 items).

@@ -1,5 +1,7 @@
 # Infrastructure de développement
 
+> Production (TD 7) : Azure, décrite en Bicep dans `azure/` (voir `azure/README.md`).
+
 La définition exécutable est `../docker-compose.yml`, à la racine pour permettre
 `docker compose up` sans option supplémentaire.
 

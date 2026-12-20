@@ -46,6 +46,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      ref: ${{ steps.image.outputs.ref }}
     steps:
       - uses: actions/checkout@v6
       - name: Définir le tag UTC et la provenance
@@ -86,41 +88,36 @@ jobs:
         run: docker logout ghcr.io
 
   evaluation-local:
+    # Nom de job inchangé (protection de main) ; depuis le TD 7, l'évaluation tourne sur Azure,
+    # sur les données d'hier de la production, et non plus sur le runner du poste de collecte.
     name: Calcul des métriques sur les données d’hier
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     needs: quality
-    runs-on: [self-hosted, gazette-production]
-    timeout-minutes: 30
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
     concurrency:
-      group: gazette-local
+      group: gazette-azure
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Évaluer dans une copie PostgreSQL jetable
-        run: sh bin/evaluate-ci
-      - name: Résumé public sans textes de presse
-        if: always()
-        run: |
-          python3 - <<'PYCODE'
-          import json
-          from pathlib import Path
-          path = Path('evaluation.jsonl')
-          if path.exists() and path.stat().st_size:
-              run = json.loads(path.read_text().splitlines()[0])
-              report = {k: run[k] for k in ('run_id', 'nb_articles', 'metriques')}
-              report['evaluation'] = {k: v for k, v in run['evaluation'].items() if k != 'echantillon'}
-              Path('evaluation-resume.json').write_text(json.dumps(report, ensure_ascii=False, indent=2))
-          PYCODE
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: Identifiants Azure publics (infra/azure/ci-identity.env)
+        id: azure
+        run: grep -E '^AZURE_[A-Z_]+=' infra/azure/ci-identity.env >> "$GITHUB_OUTPUT"
+      - uses: azure/login@v2
         with:
-          name: evaluation-hier
-          path: evaluation-resume.json
-      - name: Nettoyer le corpus du workspace
-        if: always()
-        run: rm -f evaluation.jsonl
+          client-id: ${{ steps.azure.outputs.AZURE_CLIENT_ID }}
+          tenant-id: ${{ steps.azure.outputs.AZURE_TENANT_ID }}
+          subscription-id: ${{ steps.azure.outputs.AZURE_SUBSCRIPTION_ID }}
+      - name: Évaluer l'image de la branche sur les données d'hier
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: sh bin/evaluate-azure "$HEAD_SHA"
 
   evaluation:
     name: Évaluation hier
@@ -135,7 +132,7 @@ jobs:
           case "$RESULT" in
             success) ;;
             cancelled)
-              echo '::error::Évaluation annulée. Vérifier que le runner self-hosted gazette-production est en ligne sur le poste de collecte, puis relancer les jobs en échec.'
+              echo '::error::Évaluation annulée. Relancer les jobs en échec ; voir le job Calcul des métriques sur les données d’hier.'
               exit 1
               ;;
             skipped)
@@ -143,21 +140,36 @@ jobs:
               exit 1
               ;;
             *)
-              echo '::error::Évaluation non réussie. Consulter le job Calcul des métriques sur les données d’hier et son artefact evaluation-hier.'
+              echo '::error::Évaluation non réussie (verdict défavorable ou exécution Azure en échec). Consulter le job Calcul des métriques sur les données d’hier.'
               exit 1
               ;;
           esac
 
   deploy-model:
+    # Nom de job inchangé ; depuis le TD 7, la production est sur Azure (infra/azure/).
     name: Promotion et déploiement
     if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     needs: [quality, image]
-    runs-on: [self-hosted, gazette-production]
-    environment: production
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: azure-production
+    permissions:
+      contents: read
+      id-token: write
     concurrency:
-      group: gazette-local
+      group: gazette-azure
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v6
-      - name: Réévaluer le commit fusionné, promouvoir et déployer
-        run: sh bin/deploy-model
+      - name: Identifiants Azure publics (infra/azure/ci-identity.env)
+        id: azure
+        run: grep -E '^AZURE_[A-Z_]+=' infra/azure/ci-identity.env >> "$GITHUB_OUTPUT"
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ steps.azure.outputs.AZURE_CLIENT_ID }}
+          tenant-id: ${{ steps.azure.outputs.AZURE_TENANT_ID }}
+          subscription-id: ${{ steps.azure.outputs.AZURE_SUBSCRIPTION_ID }}
+      - name: Réévaluer la veille, promouvoir, puis déployer la nouvelle image
+        env:
+          IMAGE: ${{ needs.image.outputs.ref }}
+        run: sh bin/deploy-azure "$IMAGE"
