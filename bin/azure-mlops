@@ -1,0 +1,46 @@
+#!/bin/sh
+# Lance une commande `python -m gazette.mlops` sur la base de production Azure, dans le job
+# manuel gazette-mlops, attend la fin et rend son code de sortie (CI et exploitation).
+#
+#   sh bin/azure-mlops "status"
+#   sh bin/azure-mlops "evaluate --window yesterday --promote --actor riad" [IMAGE]
+#
+# Avec IMAGE, l'exécution utilise cette image, puis le job revient à l'image en service.
+set -eu
+args="${1:?commande gazette.mlops requise, entre guillemets}"
+image="${2:-}"
+rg="${RG:-gazette-prod}"
+job="${MLOPS_JOB:-gazette-mlops}"
+
+service_image="$(az containerapp job show -n gazette-edition -g "$rg" \
+  --query 'properties.template.containers[0].image' -o tsv)"
+restore() {
+  if [ -n "$image" ]; then
+    az containerapp job update -n "$job" -g "$rg" --image "$service_image" \
+      --set-env-vars "GAZETTE_IMAGE=$service_image" "MLOPS_ARGS=status" -o none || true
+  fi
+}
+trap restore EXIT
+
+if [ -n "$image" ]; then
+  az containerapp job update -n "$job" -g "$rg" --image "$image" \
+    --set-env-vars "GAZETTE_IMAGE=$image" "MLOPS_ARGS=$args" -o none
+else
+  az containerapp job update -n "$job" -g "$rg" --set-env-vars "MLOPS_ARGS=$args" -o none
+fi
+execution="$(az containerapp job start -n "$job" -g "$rg" --query name -o tsv)"
+echo "Exécution $execution : gazette.mlops $args"
+
+elapsed=0
+while [ "$elapsed" -lt 1800 ]; do
+  status="$(az containerapp job execution show -n "$job" -g "$rg" \
+    --job-execution-name "$execution" --query properties.status -o tsv)"
+  case "$status" in
+    Succeeded) echo "Exécution $execution : réussie ($elapsed s)"; exit 0 ;;
+    Failed|Stopped|Degraded) echo "Exécution $execution : $status ($elapsed s)" >&2; exit 1 ;;
+  esac
+  sleep 15
+  elapsed=$((elapsed + 15))
+done
+echo "Exécution $execution : délai de 30 min dépassé" >&2
+exit 1

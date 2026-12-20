@@ -15,6 +15,7 @@ changement d'heure n'a besoin d'aucun geste humain.
 
 import argparse
 import logging
+import os
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -88,6 +89,8 @@ def edition(
         logger.error("Regroupement en échec : %s", exc)
     t2 = time.monotonic()
     durees = {"duree_nettoyage_s": round(t1 - t0, 3), "duree_regroupement_s": round(t2 - t1, 3)}
+    # Image en service (tag GHCR horodaté + commit) : mesure du délai commit → édition.
+    durees["image"] = os.environ.get("GAZETTE_IMAGE")
     result = run_daily_edition(site, refusees, deadline=not essai, durees=durees)
     if result["statut"] != "publiee":
         failed = [c["id"] for c in result["controles"] if not c["ok"]]

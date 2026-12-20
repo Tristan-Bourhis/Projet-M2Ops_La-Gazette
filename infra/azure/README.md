@@ -7,6 +7,7 @@ Choix des services, région et coûts : `docs/infra.md`. Tout est décrit ici, e
 | `main.bicep` | groupe `gazette-prod` : PostgreSQL flexible B1ms, compte de stockage (partage `/data` + site `$web`), Log Analytics plafonné, environnement Container Apps, jobs `gazette-collecte`, `gazette-edition` (planifiés) et `gazette-edition-essai` (manuel) |
 | `budget.bicep` | budget mensuel de 20 $ sur l'abonnement, alertes à 50/80/100 % (réel) et 100 % (prévisionnel) |
 | `deploy.sh` | enchaîne les deux déploiements et active le site statique ; rejouable |
+| `ci-identity.env` | identifiants publics de l'identité OIDC de la CI (`docs/ci-cd.md`) |
 
 ## Déployer ou mettre à jour
 

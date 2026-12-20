@@ -50,3 +50,8 @@ echo "Édition du jour (URL stable) : $(output siteUrl)"
 echo "Jobs : $(output collecteJob) (toutes les 30 min), $(output editionJob) (7 h, Paris),"
 echo "      $(output editionEssaiJob) (à la main : az containerapp job start -n $(output editionEssaiJob) -g $RG)"
 echo "      $(output mlopsJob) (administration du modèle : voir infra/azure/README.md)"
+echo
+echo "Identifiants de la CI, à reporter dans infra/azure/ci-identity.env (pas des secrets) :"
+echo "AZURE_CLIENT_ID=$(output ciClientId)"
+echo "AZURE_TENANT_ID=$(output tenantId)"
+echo "AZURE_SUBSCRIPTION_ID=$(output subscriptionId)"

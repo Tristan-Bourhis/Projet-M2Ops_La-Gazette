@@ -59,8 +59,22 @@ def test_wrong_hour_does_nothing(fake_pipeline):
 def test_edition_chain_runs_in_order_and_traces_durations(fake_pipeline):
     calls, _ = fake_pipeline
     jobs.edition(P, P, P, P, P, now=datetime(2027, 1, 15, 6, 0, tzinfo=UTC))
-    durees = ["duree_nettoyage_s", "duree_regroupement_s"]
+    durees = ["duree_nettoyage_s", "duree_regroupement_s", "image"]
     assert calls == ["nettoyage", "themes", ("edition", True, durees)]
+
+
+def test_edition_records_the_image_in_service(fake_pipeline, monkeypatch):
+    calls, _ = fake_pipeline
+    seen = {}
+    monkeypatch.setenv("GAZETTE_IMAGE", "ghcr.io/x/gazette:20270115-abc1234")
+
+    def capture(site, refused, deadline, durees):
+        seen.update(durees)
+        return {"statut": "publiee", "controles": []}
+
+    monkeypatch.setattr("gazette.edition.run_daily_edition", capture)
+    jobs.edition(P, P, P, P, P, essai=True)
+    assert seen["image"] == "ghcr.io/x/gazette:20270115-abc1234"
 
 
 def test_manual_trial_runs_now_without_the_7_30_check(fake_pipeline):

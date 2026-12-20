@@ -1,0 +1,24 @@
+#!/bin/sh
+# Déploiement continu sur Azure (CI, push sur main) : équivalent de bin/deploy-model.
+# 1. Réévaluer la veille avec la nouvelle image et promouvoir si elle passe les garde-fous ;
+# 2. seulement alors, mettre la nouvelle image dans les jobs de production.
+# Si l'évaluation échoue, rien n'est déployé : la production garde son image et sa version.
+set -eu
+image="${1:?image GHCR requise}"
+actor="${GITHUB_ACTOR:?Auteur CI requis}"
+rg="${RG:-gazette-prod}"
+
+sh bin/azure-mlops "evaluate --promote --actor $actor" "$image"
+
+for job in gazette-collecte gazette-edition gazette-edition-essai gazette-mlops; do
+  az containerapp job update -n "$job" -g "$rg" --image "$image" \
+    --set-env-vars "GAZETTE_IMAGE=$image" -o none
+  echo "$job : $image"
+done
+sh bin/azure-mlops "status"
+{
+  echo "Déployé sur Azure : \`$image\`"
+  echo
+  echo "Prochaine édition planifiée : 7 h (Paris). Essai immédiat :"
+  echo "\`az containerapp job start -n gazette-edition-essai -g $rg\`"
+} >> "${GITHUB_STEP_SUMMARY:-/dev/null}"

@@ -32,6 +32,9 @@ param registryUser string = ''
 @description('Jeton GHCR (read:packages), seulement si le paquet est privé.')
 param registryPassword string = ''
 
+@description('Dépôt GitHub autorisé à déployer (connexion OIDC, sans secret stocké).')
+param githubRepo string = 'Tristan-Bourhis/Projet-M2Ops_La-Gazette'
+
 @description('Fin de validité du jeton SAS d\'écriture du site (renouveler en redéployant).')
 param sasExpiry string = '2027-12-31T00:00:00Z'
 
@@ -170,6 +173,7 @@ var jobEnv = concat(
     { name: 'SITE_BLOB_URL', value: '${storage.properties.primaryEndpoints.blob}$web' }
     { name: 'SITE_BLOB_SAS', secretRef: 'site-blob-sas' }
     { name: 'SITE_PUBLIC_URL', value: storage.properties.primaryEndpoints.web }
+    { name: 'GAZETTE_IMAGE', value: image }
   ],
   empty(alertWebhookUrl) ? [] : [{ name: 'ALERT_WEBHOOK_URL', secretRef: 'alert-webhook-url' }]
 )
@@ -330,6 +334,54 @@ resource mlopsJob 'Microsoft.App/jobs@2024-03-01' = {
     }
   }
 }
+
+// --- Identité de la CI GitHub (déploiement continu, TD 7) -----------------------------
+// GitHub Actions présente un jeton OIDC signé ; Azure ne l'accepte que pour ce dépôt et ces
+// deux usages : job « Promotion et déploiement » (environnement azure-production) et
+// évaluation des pull requests internes. Aucun mot de passe n'est stocké dans GitHub.
+resource ciIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: '${prefix}-ci'
+  location: location
+}
+
+resource ciTrustDeploy 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = {
+  parent: ciIdentity
+  name: 'github-deploiement'
+  properties: {
+    issuer: 'https://token.actions.githubusercontent.com'
+    subject: 'repo:${githubRepo}:environment:azure-production'
+    audiences: ['api://AzureADTokenExchange']
+  }
+}
+
+// Créées l'une après l'autre : Azure refuse deux écritures simultanées sur une identité.
+resource ciTrustPullRequest 'Microsoft.ManagedIdentity/userAssignedIdentities/federatedIdentityCredentials@2023-01-31' = {
+  parent: ciIdentity
+  name: 'github-pull-request'
+  dependsOn: [ciTrustDeploy]
+  properties: {
+    issuer: 'https://token.actions.githubusercontent.com'
+    subject: 'repo:${githubRepo}:pull_request'
+    audiences: ['api://AzureADTokenExchange']
+  }
+}
+
+// Contributeur limité au groupe gazette-prod : la CI met à jour les jobs, rien d'autre.
+resource ciRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  name: guid(resourceGroup().id, ciIdentity.id, 'contributor')
+  properties: {
+    roleDefinitionId: subscriptionResourceId(
+      'Microsoft.Authorization/roleDefinitions',
+      'b24988ac-6180-42a0-ab88-20f7382dd24c'
+    )
+    principalId: ciIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+output ciClientId string = ciIdentity.properties.clientId
+output tenantId string = tenant().tenantId
+output subscriptionId string = subscription().subscriptionId
 
 output storageAccount string = storage.name
 output siteUrl string = storage.properties.primaryEndpoints.web
