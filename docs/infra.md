@@ -133,21 +133,33 @@ az postgres flexible-server list-skus -l spaincentral -o json | grep -c Standard
 az provider show -n Microsoft.App --query "resourceTypes[?resourceType=='managedEnvironments'].locations[]"
 ```
 
-## Inventaire des ressources
+## Inventaire des ressources (relevé le 20/12/2026)
 
-À compléter au déploiement, avec le coût **consommé** lu chaque semaine dans la gestion des
-coûts (le responsable d'exploitation le note dans `docs/journal.md`).
+Groupe de ressources `gazette-prod`, région **Spain Central**, abonnement Azure for Students
+(crédit : 100 $, soit 91 €, valable jusqu'au 19/12/2027). Liste :
+`az resource list -g gazette-prod -o table`. En plus : le budget `gazette-budget-mensuel`,
+au niveau de l'abonnement.
 
-| Ressource | Nom | Région | Taille | Réseau | Coût estimé | Coût consommé | Ce que la gazette en utilise |
-|---|---|---|---|---|---|---|---|
-| Groupe de ressources | | spaincentral | — | — | 0 $ | | conteneur logique |
-| Environnement Container Apps | | | consommation | | 0 $ | | exécute les jobs |
-| Job `collecte` | | | 0,5 vCPU / 1 Gio | sortant vers les flux RSS | 0 $ | | toutes les 30 min |
-| Job `edition-du-matin` | | | 2 vCPU / 4 Gio | | 0 $ | | une fois par jour |
-| PostgreSQL flexible | | | B1ms, 32 Go | pare-feu : services Azure | 0 à 15 $ | | toutes les tables |
-| Compte de stockage | | | Standard LRS | public (site), privé (fichiers) | < 1 $ | | `/data` et site de l'édition |
-| Log Analytics | | | paiement à l'usage | — | 0 à 1 $ | | journaux des jobs |
-| Budget | | abonnement | 20 $/mois | — | 0 $ | | alerte de coût |
+| Ressource | Type | Taille | Réseau | Coût estimé / mois | Ce que la gazette en utilise |
+|---|---|---|---|---|---|
+| `gazette-db-vvly5wbdxgfzg` | PostgreSQL flexible | B1ms (1 vCore, 2 Gio), 32 Go, sauvegardes 7 j | public, pare-feu : services Azure seulement, TLS obligatoire | 0 € (offre 12 mois) sinon ≈ 12 à 15 $ | toutes les tables (≈ 760 articles après une journée) |
+| `gazettevvly5wbdxgfzg` | compte de stockage | Standard LRS | site `$web` public en lecture ; partage `data` privé | < 1 $ | site de l'édition (quelques pages HTML), partage `/data` (bronze, rapports) |
+| `gazette-logs` | Log Analytics | paiement à l'usage, plafond 0,1 Go/jour, 30 j | — | ≈ 0 à 1 $ | journaux des jobs |
+| `gazette-env` | environnement Container Apps | profil Consumption (`WorkloadProfiles`) | sortant seulement | 0 $ | héberge les jobs |
+| `gazette-collecte` | job planifié | 0,5 vCPU, 1 Gio, `*/30 * * * *` | sortant vers les flux RSS | 0 $ (franchise) | collecte + nettoyage, ≈ 1 min par passage |
+| `gazette-edition` | job planifié | 2 vCPU, 4 Gio, `0 5,6 * * *` (UTC) | — | 0 $ (franchise) | enchaînement de 7 h |
+| `gazette-edition-essai` | job manuel | 2 vCPU, 4 Gio | — | 0 $ | relance, test en conditions réelles |
+| `gazette-mlops` | job manuel | 2 vCPU, 4 Gio | — | 0 $ | amorçage, statut, retour arrière du modèle ; évaluation des PR et promotion par la CI |
+| `gazette-ci` | identité managée | — | — | 0 $ | connexion OIDC de GitHub Actions (contributeur sur `gazette-prod`) |
+| `gazette-budget-mensuel` | budget (abonnement) | 20 $/mois, alertes 50/80/100 % et prévision | — | 0 $ | alerte de coût par e-mail |
+
+**Coût consommé** (gestion des coûts, page Education de l'abonnement) :
+
+| Date du relevé | Consommé depuis l'ouverture | Crédit restant | Remarque |
+|---|---|---|---|
+| 20/12/2026 | 0,01 € | 91 € sur 91 € | 1 jour et demi de production ; le détail par ressource n'est pas encore disponible (délai de 24 à 48 h) |
+
+Le responsable d'exploitation de la semaine complète ce tableau et le note au journal de bord.
 
 ## Sources des prix (consultées le 8/12/2026)
 
