@@ -35,6 +35,20 @@ az containerapp job start -n gazette-collecte -g gazette-prod
 az containerapp job execution list -n gazette-edition -g gazette-prod -o table
 ```
 
+## Administrer le modèle (amorçage, statut, retour arrière)
+
+Le job manuel `gazette-mlops` exécute `python -m gazette.mlops $MLOPS_ARGS` sur la base de
+production (`docs/mlops.md`) :
+
+```sh
+az containerapp job update -n gazette-mlops -g gazette-prod \
+  --set-env-vars MLOPS_ARGS="evaluate --window latest --promote --actor riad:amorcage-azure"
+az containerapp job start -n gazette-mlops -g gazette-prod
+# puis : MLOPS_ARGS="status", MLOPS_ARGS="rollback --actor <prénom>"
+```
+
+Relancer `deploy.sh` remet `MLOPS_ARGS` à `status` (la valeur par défaut, sans effet).
+
 ## Premier démarrage
 
 La base Azure part vide : la collecte la remplit toutes les 30 min. Le regroupement refuse

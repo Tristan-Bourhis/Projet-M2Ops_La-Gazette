@@ -294,9 +294,47 @@ resource editionEssaiJob 'Microsoft.App/jobs@2024-03-01' = {
   }
 }
 
+// Administration du modèle (docs/mlops.md) : amorçage, statut, retour arrière, sur la base de
+// production, sans poste local. La commande est dans MLOPS_ARGS, changée avant chaque lancement :
+//   az containerapp job update -n gazette-mlops -g gazette-prod --set-env-vars MLOPS_ARGS="status"
+//   az containerapp job start  -n gazette-mlops -g gazette-prod
+resource mlopsJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: '${prefix}-mlops'
+  location: location
+  properties: {
+    environmentId: env.id
+    workloadProfileName: 'Consumption'
+    configuration: {
+      triggerType: 'Manual'
+      replicaTimeout: 1800
+      replicaRetryLimit: 0
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      secrets: secrets
+      registries: registries
+    }
+    template: {
+      containers: [
+        {
+          name: 'mlops'
+          image: image
+          command: ['sh', '-c', 'python -m gazette.mlops $MLOPS_ARGS']
+          env: concat(jobEnv, [{ name: 'MLOPS_ARGS', value: 'status' }])
+          resources: { cpu: json('2.0'), memory: '4Gi' }
+          volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
+        }
+      ]
+      volumes: [dataVolume]
+    }
+  }
+}
+
 output storageAccount string = storage.name
 output siteUrl string = storage.properties.primaryEndpoints.web
 output databaseHost string = db.properties.fullyQualifiedDomainName
 output collecteJob string = collecteJob.name
 output editionJob string = editionJob.name
 output editionEssaiJob string = editionEssaiJob.name
+output mlopsJob string = mlopsJob.name

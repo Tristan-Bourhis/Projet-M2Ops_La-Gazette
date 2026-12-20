@@ -49,3 +49,4 @@ echo
 echo "Édition du jour (URL stable) : $(output siteUrl)"
 echo "Jobs : $(output collecteJob) (toutes les 30 min), $(output editionJob) (7 h, Paris),"
 echo "      $(output editionEssaiJob) (à la main : az containerapp job start -n $(output editionEssaiJob) -g $RG)"
+echo "      $(output mlopsJob) (administration du modèle : voir infra/azure/README.md)"
