@@ -4,6 +4,17 @@ Une entrée par incident ou par geste d'exploitation : date, ce qui s'est passé
 fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
 (`docs/exploitation.md`) y note aussi, une fois par semaine, le coût Azure consommé.
 
+## 2026-12-20 — Première PR évaluée sur Azure : connexion OIDC refusée (Riad)
+
+- **Ce qui s'est passé** : PR nº 10 (TD 7). Le job « Calcul des métriques sur les données
+  d'hier » échoue en 10 s à `azure/login` : `AADSTS700213: No matching federated identity
+  record`. GitHub présente le sujet `repo:Tristan-Bourhis@76966382/Projet-M2Ops_La-Gazette@1426681833:pull_request`
+  (identifiants immuables du propriétaire et du dépôt), l'identité Azure attendait la forme
+  sans identifiants.
+- **Ce qu'on a fait** : sujet relevé dans le journal du job (ligne « subject claim »).
+- **Ce qu'on a changé** : `githubSubject` dans `infra/azure/main.bicep` (les deux
+  confiances, PR et déploiement) ; redéploiement, puis relance des jobs de la PR.
+
 ## 2026-12-20 — Modèle initialisé sur Azure, première édition publiée (Riad)
 
 - **Ce qui s'est passé** : la collecte a tourné seule toute la nuit (762 articles, 8 sources

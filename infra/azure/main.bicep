@@ -32,8 +32,8 @@ param registryUser string = ''
 @description('Jeton GHCR (read:packages), seulement si le paquet est privé.')
 param registryPassword string = ''
 
-@description('Dépôt GitHub autorisé à déployer (connexion OIDC, sans secret stocké).')
-param githubRepo string = 'Tristan-Bourhis/Projet-M2Ops_La-Gazette'
+@description('Dépôt autorisé à déployer (OIDC, sans secret) : sujet présenté par GitHub, avec les identifiants immuables du propriétaire et du dépôt (lu dans le job azure/login).')
+param githubSubject string = 'repo:Tristan-Bourhis@76966382/Projet-M2Ops_La-Gazette@1426681833'
 
 @description('Fin de validité du jeton SAS d\'écriture du site (renouveler en redéployant).')
 param sasExpiry string = '2027-12-31T00:00:00Z'
@@ -349,7 +349,7 @@ resource ciTrustDeploy 'Microsoft.ManagedIdentity/userAssignedIdentities/federat
   name: 'github-deploiement'
   properties: {
     issuer: 'https://token.actions.githubusercontent.com'
-    subject: 'repo:${githubRepo}:environment:azure-production'
+    subject: '${githubSubject}:environment:azure-production'
     audiences: ['api://AzureADTokenExchange']
   }
 }
@@ -361,7 +361,7 @@ resource ciTrustPullRequest 'Microsoft.ManagedIdentity/userAssignedIdentities/fe
   dependsOn: [ciTrustDeploy]
   properties: {
     issuer: 'https://token.actions.githubusercontent.com'
-    subject: 'repo:${githubRepo}:pull_request'
+    subject: '${githubSubject}:pull_request'
     audiences: ['api://AzureADTokenExchange']
   }
 }
