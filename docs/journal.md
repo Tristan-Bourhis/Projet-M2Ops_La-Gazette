@@ -4,6 +4,31 @@ Une entrée par incident ou par geste d'exploitation : date, ce qui s'est passé
 fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
 (`docs/exploitation.md`) y note aussi, une fois par semaine, le coût Azure consommé.
 
+## 2026-12-21 — Première édition de 7 h publiée sans geste humain (Riad)
+
+- **Ce qui s'est passé** : l'édition planifiée a démarré à 7 h 00 (Paris) et a été
+  **publiée** à 7 h 01 47 (id 4) : 26 thèmes, 130 titres, 533 articles, les 7 contrôles
+  passés. Durées : nettoyage 0,6 s, regroupement 46,8 s, génération 0,02 s, contrôles
+  < 0,01 s, publication 0,06 s ; tâche complète 1 min 53 s (démarrage du conteneur
+  compris), soit 28 min de marge sur la limite de 7 h 30. L'exécution de 6 h (heure d'hiver)
+  s'est terminée sans rien faire, comme prévu.
+- **Ce qu'on a fait** : vérification en base (table `editions`) et sur l'URL stable ;
+  mesure du délai commit → édition sur le commit `4ab2122` : **11 h 20 min**, dont
+  9 min 21 s de CI et de déploiement (`docs/ci-cd.md`).
+- **Ce qu'on a changé** : rien. L'édition a embarqué l'image `20261220184337-4ab2122`,
+  déployée automatiquement la veille.
+
+## 2026-12-20 — Fusion de la PR nº 10, premier déploiement automatique sur Azure (Riad, Tristan)
+
+- **Ce qui s'est passé** : PR nº 10 (TD 7) approuvée par Tristan et fusionnée à 19 h 41
+  (commit `4ab2122`). CI nº 70 sur `main` : lint et tests, image GHCR, puis « Promotion et
+  déploiement » réussi en 4 min 50 s, **sans runner sur un poste personnel** (OIDC vers
+  Azure).
+- **Ce qu'on a fait** : contrôle des 4 tâches Azure : toutes modifiées entre 18 h 49 et
+  18 h 50 UTC par l'identité `gazette-ci`, avec la nouvelle image.
+- **Ce qu'on a changé** : la production suit désormais `main` automatiquement. Demande à
+  Tristan d'arrêter la collecte Docker de son poste pour éviter deux productions.
+
 ## 2026-12-20 — Première PR évaluée sur Azure : connexion OIDC refusée (Riad)
 
 - **Ce qui s'est passé** : PR nº 10 (TD 7). Le job « Calcul des métriques sur les données
