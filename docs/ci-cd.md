@@ -44,23 +44,38 @@ le seul groupe `gazette-prod`. Les identifiants publics sont dans
 de 7 h (ou l'édition d'essai) tourne avec cette image. Chaque édition enregistre l'image qui
 l'a produite (`editions.metriques->>'image'`, variable `GAZETTE_IMAGE` des jobs).
 
-### Délai commit → édition (à mesurer une fois)
+### Délai commit → édition (mesuré le 21/12/2026)
 
 C'est un autre chiffre que la durée de la CI : du commit jusqu'à la première édition qui
-embarque son image. Mesure sur un commit anodin fusionné dans `main` :
+embarque son image. Mesure faite sur la fusion de la PR nº 10 (commit `4ab2122`, CI nº 70) :
 
-| Étape | Horodatage (UTC) | Source |
-|---|---|---|
-| commit fusionné | | `git log -1 --format=%cI` |
-| image publiée (fin du job image) | | onglet Actions, tag `AAAAMMJJHHMMSS-sha` |
-| déployée (fin de `Promotion et déploiement`) | | onglet Actions |
-| première édition qui embarque l'image | | requête ci-dessous |
-| **délai commit → édition** | | |
+| Étape | Horodatage (UTC) | Écart depuis le commit | Source |
+|---|---|---|---|
+| commit fusionné `4ab2122` | 20/12 18:41:06 | — | `git log -1 --format=%cI 4ab2122` |
+| début du job image | 20/12 18:43:37 | + 2 min 31 s | tag `20261220184337-4ab2122` |
+| image dans la tâche `gazette-edition` | 20/12 18:49:28 | + 8 min 22 s | `systemData.lastModifiedAt` (identité `gazette-ci`) |
+| déploiement terminé (4 tâches, fin de `Promotion et déploiement`, 4 min 50 s) | 20/12 18:50:27 | **+ 9 min 21 s** | `az containerapp job list` + onglet Actions |
+| démarrage de l'édition planifiée | 21/12 06:00:00 | + 11 h 18 min 54 s | `az containerapp job execution list` |
+| **première édition qui embarque l'image** (id 4, publiée) | **21/12 06:01:47** | **+ 11 h 20 min 41 s** | requête ci-dessous |
+
+**Délai commit → édition : 11 h 20 min.** La partie technique (CI, image, réévaluation,
+promotion, déploiement) prend **9 min 21 s** ; le reste (près de 11 h) est l'attente de
+l'édition planifiée de 7 h. Un commit fusionné juste après 7 h attendrait presque 24 h. Si
+une correction doit paraître plus tôt, on lance `gazette-edition-essai` après le
+déploiement (délai minimal ≈ 9 min + 2 min d'édition).
+
+Commandes de la mesure :
+
+```bash
+git log -1 --format='%h %cI' <sha7>
+az containerapp job list -g gazette-prod \
+  --query "[].{tache:name, modifiee:systemData.lastModifiedAt, par:systemData.lastModifiedBy}" -o table
+az containerapp job execution list -n gazette-edition -g gazette-prod \
+  --query "[].{statut:properties.status, debut:properties.startTime, fin:properties.endTime}" -o table
+```
 
 ```sql
 SELECT id, genere_le, statut, metriques->>'image' AS image
 FROM editions WHERE metriques->>'image' LIKE '%-<sha7>' ORDER BY id LIMIT 1;
 ```
 
-Avec l'édition planifiée seule, le délai est dominé par l'attente de 7 h (jusqu'à 24 h) ;
-l'édition d'essai (`gazette-edition-essai`) donne le délai technique minimal.
