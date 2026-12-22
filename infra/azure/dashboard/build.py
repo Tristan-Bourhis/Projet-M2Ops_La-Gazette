@@ -151,7 +151,7 @@ let jours = range jour from startofday(coalesce(debut, now())) to fin step 1d;
 let publiees = G | where TimeGenerated > ago(31d) and evenement == "metriques"
     and etape == "edition"
     and tobool(d.essai) == false and tostring(d.statut) == "publiee"
-    and tostring(d.heure_publication) <= "07:30:00"
+    and totimespan(tostring(d.heure_publication)) <= 7h + 30m
 | summarize by jour = startofday(TimeGenerated) | extend ok = 1;
 let s1 = jours | join kind=leftouter publiees on jour
 | summarize total = count(), bons = countif(ok == 1)

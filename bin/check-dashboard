@@ -18,7 +18,11 @@ RG = os.environ.get("RG", "gazette-prod")
 
 
 def az(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["az", *args, "-o", "json"], capture_output=True, text=True)
+    # Extensions (log-analytics, resource-graph) installées sans question : pas de blocage.
+    env = os.environ | {"AZURE_EXTENSION_USE_DYNAMIC_INSTALL": "yes_without_prompt"}
+    return subprocess.run(
+        ["az", *args, "-o", "json"], capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL
+    )
 
 
 def main() -> int:
