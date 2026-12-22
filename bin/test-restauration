@@ -1,0 +1,47 @@
+#!/bin/sh
+# Test de restauration de bout en bout, chronométré (TD 8). À lancer dans Cloud Shell :
+#
+#   sh bin/test-restauration            # dernière sauvegarde
+#   sh bin/test-restauration 2027-02-08 # une date précise
+#
+# 1. recrée une base VIDE gazette_restauration sur le serveur de production ;
+# 2. lance le job gazette-restauration (migrations, rechargement, comparaison au manifeste) ;
+# 3. affiche le résultat et la durée, puis supprime la base (GARDER=1 pour l'inspecter).
+# La production (base gazette) n'est jamais touchée : le code refuse une base cible non vide
+# ou nommée gazette. Résultat à reporter dans docs/journal.md.
+set -eu
+rg="${RG:-gazette-prod}"
+source="${1:-latest}"
+server="$(az postgres flexible-server list -g "$rg" --query '[0].name' -o tsv)"
+t0="$(date +%s)"
+
+echo "1/3 Base vide gazette_restauration sur $server"
+az postgres flexible-server db delete -g "$rg" -s "$server" -d gazette_restauration --yes \
+  -o none 2>/dev/null || true
+az postgres flexible-server db create -g "$rg" -s "$server" -d gazette_restauration -o none
+
+echo "2/3 Restauration de la sauvegarde « $source »"
+az containerapp job update -n gazette-restauration -g "$rg" \
+  --set-env-vars "RESTORE_SOURCE=$source" -o none
+t1="$(date +%s)"
+execution="$(az containerapp job start -n gazette-restauration -g "$rg" --query name -o tsv)"
+status=Running
+while :; do
+  status="$(az containerapp job execution show -n gazette-restauration -g "$rg" \
+    --job-execution-name "$execution" --query properties.status -o tsv)"
+  case "$status" in Succeeded|Failed|Stopped|Degraded) break ;; esac
+  sleep 10
+done
+t2="$(date +%s)"
+
+echo "3/3 Résultat"
+echo "Exécution : $execution ($status)"
+echo "Durée du job de restauration : $((t2 - t1)) s ; test complet : $((t2 - t0)) s"
+echo "Détail (table par table, dans 5 à 10 min dans Log Analytics) :"
+echo "  ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '$execution'"
+echo "  | extend d = parse_json(Log_s) | where tostring(d.etape) == 'restauration' | project Log_s"
+if [ "${GARDER:-0}" != 1 ]; then
+  az postgres flexible-server db delete -g "$rg" -s "$server" -d gazette_restauration --yes -o none
+  echo "Base gazette_restauration supprimée."
+fi
+[ "$status" = Succeeded ]

@@ -74,6 +74,8 @@ EMITTED = {
     # metriques modele
     "mode", "run_id", "nb_articles", "taille_mediane", "part_bruit", "silhouette", "verdict",
     "raisons", "version",
+    # metriques sauvegarde / restauration (backup.py)
+    "lignes", "editions", "octets", "ecarts",
 }  # fmt: skip
 
 

@@ -200,6 +200,17 @@ SECURITE_RESSOURCES = """resources
            " | plafond : ", tostring(properties.workspaceCapping.dailyQuotaGb), " Go/j"))
 | project ressource = name, type, region = location, controle"""
 
+SAUVEGARDES = (
+    G
+    + """G | where TimeGenerated > ago(30d) and evenement == "metriques"
+    and etape in ("sauvegarde", "restauration")
+| project TimeGenerated, etape, ok = coalesce(tostring(d.ok), "true"),
+          lignes = toint(d.lignes), editions = toint(d.editions),
+          mo = round(todouble(d.octets) / 1048576, 2), duree_s = todouble(d.duree_s),
+          ecarts = tostring(d.ecarts), execution
+| order by TimeGenerated desc"""
+)
+
 ROLES = """authorizationresources
 | where type =~ "microsoft.authorization/roleassignments"
 | where tostring(properties.scope) contains "/resourceGroups/gazette-prod"
@@ -331,6 +342,12 @@ def workbook() -> dict:
             "Indicateurs d'exploitation et de conformité des journaux (7 jours)",
             SECURITE_JOURNAUX,
             days=7,
+        ),
+        log_query(
+            "sauvegardes",
+            "Sauvegardes quotidiennes et restaurations testées (30 jours)",
+            SAUVEGARDES,
+            days=30,
         ),
         graph_query(
             "securite-ressources", "Réglages de sécurité des ressources", SECURITE_RESSOURCES

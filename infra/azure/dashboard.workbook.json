@@ -280,6 +280,25 @@
     },
     {
       "type": 3,
+      "name": "sauvegardes",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(30d) and evenement == \"metriques\"\n    and etape in (\"sauvegarde\", \"restauration\")\n| project TimeGenerated, etape, ok = coalesce(tostring(d.ok), \"true\"),\n          lignes = toint(d.lignes), editions = toint(d.editions),\n          mo = round(todouble(d.octets) / 1048576, 2), duree_s = todouble(d.duree_s),\n          ecarts = tostring(d.ecarts), execution\n| order by TimeGenerated desc",
+        "size": 0,
+        "title": "Sauvegardes quotidiennes et restaurations testées (30 jours)",
+        "timeContext": {
+          "durationMs": 2592000000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
       "name": "securite-ressources",
       "content": {
         "version": "KqlItem/1.0",

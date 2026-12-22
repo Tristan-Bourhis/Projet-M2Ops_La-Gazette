@@ -335,6 +335,81 @@ resource mlopsJob 'Microsoft.App/jobs@2024-03-01' = {
   }
 }
 
+// --- Sauvegarde quotidienne et restauration vérifiée (TD 8, src/gazette/backup.py) ------
+// 3 h 30 à Paris en hiver (2 h 30 UTC) : loin de la collecte de la demi-heure et de 7 h.
+// Données de chaque table + pages des éditions publiées → /data/sauvegardes/AAAA-MM-JJ/,
+// 14 jours gardés. Indépendant des sauvegardes Azure de la base (7 jours, à un instant donné).
+// 0,5 vCPU / 1 Gio : lecture séquentielle et gzip ; ≈ 1 000 articles par jour.
+resource sauvegardeJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: '${prefix}-sauvegarde'
+  location: location
+  properties: {
+    environmentId: env.id
+    workloadProfileName: 'Consumption'
+    configuration: {
+      triggerType: 'Schedule'
+      replicaTimeout: 1800
+      replicaRetryLimit: 1
+      scheduleTriggerConfig: {
+        cronExpression: '30 2 * * *'
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      secrets: secrets
+      registries: registries
+    }
+    template: {
+      containers: [
+        {
+          name: 'sauvegarde'
+          image: image
+          command: ['python', '-m', 'gazette.backup']
+          args: ['sauvegarder']
+          env: jobEnv
+          resources: { cpu: json('0.5'), memory: '1Gi' }
+          volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
+        }
+      ]
+      volumes: [dataVolume]
+    }
+  }
+}
+
+// Restauration de la dernière sauvegarde dans la base vide gazette_restauration du même
+// serveur, puis comparaison table par table : lancée par bin/test-restauration (chronométré).
+resource restaurationJob 'Microsoft.App/jobs@2024-03-01' = {
+  name: '${prefix}-restauration'
+  location: location
+  properties: {
+    environmentId: env.id
+    workloadProfileName: 'Consumption'
+    configuration: {
+      triggerType: 'Manual'
+      replicaTimeout: 1800
+      replicaRetryLimit: 0
+      manualTriggerConfig: {
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      secrets: secrets
+      registries: registries
+    }
+    template: {
+      containers: [
+        {
+          name: 'restauration'
+          image: image
+          command: ['sh', '-c', 'python -m gazette.backup restaurer --source "$RESTORE_SOURCE" --cible-db gazette_restauration']
+          env: concat(jobEnv, [{ name: 'RESTORE_SOURCE', value: 'latest' }])
+          resources: { cpu: json('0.5'), memory: '1Gi' }
+          volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
+        }
+      ]
+      volumes: [dataVolume]
+    }
+  }
+}
+
 // --- Identité de la CI GitHub (déploiement continu, TD 7) -----------------------------
 // GitHub Actions présente un jeton OIDC signé ; Azure ne l'accepte que pour ce dépôt et ces
 // deux usages : job « Promotion et déploiement » (environnement azure-production) et
@@ -390,3 +465,5 @@ output collecteJob string = collecteJob.name
 output editionJob string = editionJob.name
 output editionEssaiJob string = editionEssaiJob.name
 output mlopsJob string = mlopsJob.name
+output sauvegardeJob string = sauvegardeJob.name
+output restaurationJob string = restaurationJob.name

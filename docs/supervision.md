@@ -89,3 +89,37 @@ Mesurés sur 30 jours glissants dans la section 6 du tableau de bord.
 | Édition publiée avant 7 h 30, chaque jour | 95 % des jours | c'est la promesse de la gazette ; 95 % sur 30 jours tolère 1 jour raté par mois (une source en panne, un modèle recalé) |
 | Collectes avec au moins 6 sources qui répondent | 95 % des passages | 6 sources = seuil du contrôle E05 ; en dessous, l'édition risque d'être refusée |
 | Enchaînement de 7 h en moins de 10 min | 99 % des jours | durée mesurée ≈ 2 min ; 10 min laisse 20 min de marge avant 7 h 30 |
+
+## Sauvegarde et restauration
+
+Deux mécanismes indépendants :
+
+| | Quoi | Quand | Rétention | Restaurer |
+|---|---|---|---|---|
+| **Sauvegarde de la gazette** (`src/gazette/backup.py`, job `gazette-sauvegarde`) | données de chaque table (instantané cohérent, `COPY` compressé) + pages HTML des éditions publiées + `manifeste.json` (lignes, empreintes SHA-256, migrations) | chaque nuit, 3 h 30 à Paris | 14 jours, partage `/data/sauvegardes/AAAA-MM-JJ/` | `sh bin/test-restauration [date]` |
+| **Sauvegardes Azure de la base** (PostgreSQL flexible) | toute la base, restauration à la seconde près | continu | 7 jours | `az postgres flexible-server restore` vers un **nouveau** serveur |
+
+Pourquoi pas seulement les sauvegardes Azure : elles ne contiennent pas les éditions, elles
+restaurent un serveur entier (≈ 15 min, un second serveur facturé), et elles disparaissent
+avec le serveur. La nôtre est portable (lisible hors Azure) et vérifiable table par table.
+Limite connue : elle est dans le même compte de stockage que le site ; une copie hors du
+compte (autre région) coûterait quelques centimes par mois et reste à faire si le projet
+continue après la soutenance.
+
+**Garde-fous** (testés dans `tests/test_backup.py`, sur un vrai PostgreSQL) : une table du
+schéma absente de la liste bloque la sauvegarde ; une sauvegarde n'apparaît qu'une fois
+complète ; la restauration refuse une base cible non vide (donc jamais la production) et un
+fichier dont l'empreinte a changé ; les séquences sont recalées ; chaque table est comparée
+au manifeste.
+
+**Tester la restauration** (Cloud Shell) :
+
+```sh
+sh bin/test-restauration          # base vide gazette_restauration → restauration → comparaison
+```
+
+Restaurations réelles (une ligne par test, détail dans `docs/journal.md`) :
+
+| Date | Sauvegarde restaurée | Lignes | Éditions | Durée du job | Test complet | Écarts |
+|---|---|---|---|---|---|---|
+| | | | | | | |
