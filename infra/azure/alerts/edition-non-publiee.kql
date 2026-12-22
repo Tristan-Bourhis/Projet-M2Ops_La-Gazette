@@ -1,0 +1,14 @@
+// Alerte 1 : l'édition du jour n'est pas publiée entre 7 h 30 et 12 h (heure de Paris).
+// Une ligne = alerte. Fonctionne avec les journaux texte (avant TD 8) et JSON (après).
+let paris = datetime_utc_to_local(now(), "Europe/Paris");
+let minutes = hourofday(paris) * 60 + datetime_part("minute", paris);
+let jour = startofday(paris);
+let publiees = toscalar(ContainerAppConsoleLogs_CL
+    | where TimeGenerated > ago(1d) and ContainerJobName_s == "gazette-edition"
+    | where datetime_utc_to_local(TimeGenerated, "Europe/Paris") >= jour
+    | where Log_s has "publiée" and Log_s has "Édition"
+    | count);
+print heure_paris = format_datetime(paris, "HH:mm"), editions_publiees = publiees, minutes
+| where minutes between (450 .. 720) and editions_publiees == 0
+| project heure_paris, editions_publiees,
+          message = "Aucune édition publiée aujourd'hui : voir docs/runbook.md (alerte 1)"

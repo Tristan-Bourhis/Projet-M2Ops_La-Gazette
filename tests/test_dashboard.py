@@ -83,3 +83,16 @@ def test_bicep_loads_the_json_and_replaces_the_placeholders():
     text = JSON_PATH.read_text()
     assert "__WORKSPACE_ID__" in text and "__DB_ID__" in text
     assert "'__WORKSPACE_ID__'" in bicep and "'__DB_ID__'" in bicep
+
+
+def test_two_real_alerts_with_recipients_and_a_runbook():
+    bicep = (ROOT / "infra/azure/alerts.bicep").read_text()
+    queries = sorted((ROOT / "infra/azure/alerts").glob("*.kql"))
+    assert len(queries) >= 2
+    for path in queries:
+        assert f"loadTextContent('alerts/{path.name}')" in bicep
+        assert "docs/runbook.md" in path.read_text()
+    assert "emailReceivers" in bicep and "param alertEmails array" in bicep
+    runbook = (ROOT / "docs/runbook.md").read_text()
+    for name in ("edition-non-publiee", "collecte-silencieuse"):
+        assert f"gazette-{name}" in runbook

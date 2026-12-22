@@ -147,7 +147,8 @@ SLO = (
     + """let debut = toscalar(G | where TimeGenerated > ago(30d) and evenement == "job_fin"
     | summarize min(TimeGenerated));
 let fin = iff(now() > startofday(now()) + 6h + 30m, startofday(now()), startofday(now()) - 1d);
-let jours = range jour from startofday(coalesce(debut, now())) to fin step 1d;
+// Avant le premier job_fin (journaux JSON), aucun jour n'est compté : debut = demain.
+let jours = range jour from startofday(coalesce(debut, now() + 1d)) to fin step 1d;
 let publiees = G | where TimeGenerated > ago(31d) and evenement == "metriques"
     and etape == "edition"
     and tobool(d.essai) == false and tostring(d.statut) == "publiee"
