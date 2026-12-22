@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Exécute chaque requête du tableau de bord sur la vraie production Azure (Cloud Shell).
+
+    python3 bin/check-dashboard
+
+Une requête en erreur (colonne mal nommée, syntaxe) ferait une case vide dans le tableau de
+bord : on le sait ici, avant de le déployer. Code de sortie 1 si une requête échoue.
+"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RG = os.environ.get("RG", "gazette-prod")
+
+
+def az(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["az", *args, "-o", "json"], capture_output=True, text=True)
+
+
+def main() -> int:
+    workbook = json.loads((ROOT / "infra/azure/dashboard.workbook.json").read_text())
+    found = az("monitor", "log-analytics", "workspace", "show", "-g", RG, "-n", "gazette-logs")
+    if found.returncode:
+        print(found.stderr, file=sys.stderr)
+        return 1
+    workspace = json.loads(found.stdout)["customerId"]
+    failures = 0
+    for item in workbook["items"]:
+        if item["type"] != 3:
+            continue
+        content = item["content"]
+        if content["queryType"] == 0:
+            result = az(
+                "monitor", "log-analytics", "query", "-w", workspace,
+                "--analytics-query", content["query"], "--timespan", "P31D",
+            )
+        else:
+            result = az("graph", "query", "-q", content["query"], "--first", "100")
+        if result.returncode:
+            failures += 1
+            error = result.stderr.strip().splitlines()
+            print(f"ERREUR  {item['name']:<20} {' | '.join(error[-3:])}")
+            continue
+        data = json.loads(result.stdout or "[]")
+        rows = data.get("data", data) if isinstance(data, dict) else data
+        print(f"OK      {item['name']:<20} {len(rows)} ligne(s)")
+        if rows and len(rows) <= 3:
+            for row in rows:
+                shown = {k: v for k, v in row.items() if k != "TableName"}
+                print("          " + json.dumps(shown, ensure_ascii=False, default=str)[:300])
+    print(f"\n{failures} requête(s) en erreur." if failures else "\nToutes les requêtes passent.")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

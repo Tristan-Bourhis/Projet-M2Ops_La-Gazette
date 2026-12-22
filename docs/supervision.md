@@ -54,3 +54,38 @@ ContainerAppConsoleLogs_CL
           themes = toint(d.themes), articles = toint(d.articles),
           heure = tostring(d.heure_publication), duree_s = todouble(d.duree_totale_s)
 ```
+
+## Tableau de bord (en code)
+
+Azure Workbook **« La Gazette - tableau de bord »** dans `gazette-prod` (portail Azure →
+groupe de ressources `gazette-prod` → le classeur). Rien n'est cliqué : les requêtes sont dans
+`infra/azure/dashboard/build.py`, qui génère `infra/azure/dashboard.workbook.json` (commité),
+déployé par `infra/azure/dashboard.bicep` (et par `deploy.sh`). Un test vérifie que le JSON
+commité est bien celui généré, et que chaque champ lu existe dans les journaux.
+
+| Section | Ce qu'on y lit | Source |
+|---|---|---|
+| 1. La gazette aujourd'hui | une ligne : édition (statut, heure, thèmes, articles, sources, contrôles refusés, version du modèle), articles collectés depuis minuit, sources qui répondent, jobs en échec sur 24 h | journaux |
+| 2. Par étape | durée de chaque étape de l'enchaînement de 7 h sur 30 jours ; réussite et durée par job | journaux |
+| 3. Par source | réponses, échecs, articles écrits, durée par source (24 h) ; courbe par source (7 j) | journaux |
+| 4. Machine et coût | vCPU·s et Gio·s consommés, part de la franchise gratuite, coût estimé des jobs et des journaux du mois ; CPU, mémoire et disque de la base | journaux, table `Usage`, métriques Azure |
+| 5. Modèle sur 30 jours | silhouette et part de bruit ; runs évalués, verdict, version | journaux |
+| 6. SLO, sécurité, conformité | les 3 SLO ci-dessous ; erreurs, exceptions, sources en sommeil, alertes non envoyées, lignes non JSON ; réglages TLS/HTTPS/accès public ; qui a des droits | journaux, Resource Graph |
+
+Modifier le tableau de bord :
+
+```bash
+python infra/azure/dashboard/build.py      # régénère le JSON
+python3 bin/check-dashboard                # Cloud Shell : exécute chaque requête sur Azure
+az deployment group create -g gazette-prod -f infra/azure/dashboard.bicep
+```
+
+## SLO
+
+Mesurés sur 30 jours glissants dans la section 6 du tableau de bord.
+
+| SLO | Objectif | Pourquoi ce seuil |
+|---|---|---|
+| Édition publiée avant 7 h 30, chaque jour | 95 % des jours | c'est la promesse de la gazette ; 95 % sur 30 jours tolère 1 jour raté par mois (une source en panne, un modèle recalé) |
+| Collectes avec au moins 6 sources qui répondent | 95 % des passages | 6 sources = seuil du contrôle E05 ; en dessous, l'édition risque d'être refusée |
+| Enchaînement de 7 h en moins de 10 min | 99 % des jours | durée mesurée ≈ 2 min ; 10 min laisse 20 min de marge avant 7 h 30 |
