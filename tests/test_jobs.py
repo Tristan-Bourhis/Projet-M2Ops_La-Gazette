@@ -59,7 +59,7 @@ def test_wrong_hour_does_nothing(fake_pipeline):
 def test_edition_chain_runs_in_order_and_traces_durations(fake_pipeline):
     calls, _ = fake_pipeline
     jobs.edition(P, P, P, P, P, now=datetime(2027, 1, 15, 6, 0, tzinfo=UTC))
-    durees = ["duree_nettoyage_s", "duree_regroupement_s", "image"]
+    durees = ["duree_nettoyage_s", "duree_regroupement_s", "execution", "image"]
     assert calls == ["nettoyage", "themes", ("edition", True, durees)]
 
 
