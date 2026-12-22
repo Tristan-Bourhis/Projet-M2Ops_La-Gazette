@@ -65,7 +65,7 @@
       "name": "jobs",
       "content": {
         "version": "KqlItem/1.0",
-        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(7d) and evenement == \"job_fin\"\n| extend job = tostring(d.job), duree = todouble(d.duree_s), ok = tostring(d.statut) == \"ok\"\n| summarize executions = count(), reussite_pct = round(100.0 * countif(ok) / count(), 1),\n            duree_mediane_s = round(percentile(duree, 50), 1), duree_max_s = round(max(duree), 1),\n            derniere = max(TimeGenerated) by job\n| order by job asc",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(7d) and evenement == \"job_fin\"\n| extend job = tostring(d.job), duree = todouble(d.duree_s), ok = tostring(d.statut) == \"ok\"\n| summarize executions = count(), reussite_pct = round(100.0 * countif(ok) / count(), 1),\n            duree_mediane_s = round(percentile(duree, 50), 1), duree_max_s = round(max(duree), 1),\n            cpu_max_s = max(todouble(d.cpu_s)), memoire_max_mo = max(todouble(d.memoire_max_mo)),\n            derniere = max(TimeGenerated) by job\n| order by job asc",
         "size": 0,
         "title": "Exécutions par job (7 jours) : réussite et durée",
         "timeContext": {

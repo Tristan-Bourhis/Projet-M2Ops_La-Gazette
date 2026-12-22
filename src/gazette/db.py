@@ -17,8 +17,37 @@ def connect(url: str) -> psycopg.Connection:
     return psycopg.connect(url, autocommit=True, row_factory=dict_row)
 
 
+class MigrationsPending(RuntimeError):
+    """Un rôle applicatif (sans droit CREATE) trouve des migrations à appliquer."""
+
+
+def pending_migrations(conn: psycopg.Connection, directory: Path = MIGRATIONS) -> list[str]:
+    files = [path.name for path in sorted(directory.glob("*.sql"))]
+    if not conn.execute("SELECT to_regclass('schema_migrations') AS t").fetchone()["t"]:
+        return files
+    applied = {row["version"] for row in conn.execute("SELECT version FROM schema_migrations")}
+    return [name for name in files if name not in applied]
+
+
 def migrate(conn: psycopg.Connection, directory: Path = MIGRATIONS) -> list[str]:
-    """Applique, dans l'ordre et une seule fois, les fichiers NNN_*.sql."""
+    """Applique, dans l'ordre et une seule fois, les fichiers NNN_*.sql.
+
+    Schéma à jour : simple lecture, possible avec un rôle applicatif (TD 8, migration 007).
+    Sinon, seul le rôle administrateur (job gazette-mlops, lancé en premier par le
+    déploiement continu) peut migrer : un rôle applicatif s'arrête avec un message clair.
+    """
+    if not pending_migrations(conn, directory):
+        return []
+    try:
+        return _apply_migrations(conn, directory)
+    except psycopg.errors.InsufficientPrivilege as error:
+        raise MigrationsPending(
+            "Migrations en attente : à appliquer avec le rôle administrateur"
+            " (sh bin/azure-mlops status)."
+        ) from error
+
+
+def _apply_migrations(conn: psycopg.Connection, directory: Path) -> list[str]:
     conn.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK,))
     try:
         conn.execute(

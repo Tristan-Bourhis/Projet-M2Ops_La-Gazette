@@ -33,7 +33,8 @@ def main():
 def _main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "action", choices=["evaluate", "promote", "rollback", "status", "review", "review-export"]
+        "action",
+        choices=["evaluate", "promote", "rollback", "status", "review", "review-export", "roles"],
     )
     parser.add_argument(
         "--window",
@@ -53,6 +54,10 @@ def _main():
         registry = Registry(conn)
         if args.action == "status":
             result = registry.production()
+        elif args.action == "roles":
+            from gazette.roles import apply, passwords_from_env
+
+            result = apply(conn, passwords_from_env())
         elif args.action == "rollback":
             result = registry.activate(None, args.actor, "rollback")
         elif args.action == "promote":

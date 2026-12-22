@@ -154,9 +154,31 @@ resource envStorage 'Microsoft.App/managedEnvironments/storages@2024-03-01' = {
   }
 }
 
+// Un rôle de base par usage (TD 8, migrations/007_roles.sql) : mots de passe dérivés du mot
+// de passe administrateur (jamais dans Git), posés par `sh bin/azure-mlops roles`.
+var dbHost = db.properties.fullyQualifiedDomainName
+var rolePasswords = {
+  collecte: 'Gz1-${guid(dbPassword, 'collecte', suffix)}'
+  edition: 'Gz1-${guid(dbPassword, 'edition', suffix)}'
+  sauvegarde: 'Gz1-${guid(dbPassword, 'sauvegarde', suffix)}'
+  lecture: 'Gz1-${guid(dbPassword, 'lecture', suffix)}'
+}
+var roleUrl = {
+  collecte: 'postgresql://gazette_collecte:${rolePasswords.collecte}@${dbHost}:5432/${database.name}?sslmode=require'
+  edition: 'postgresql://gazette_edition:${rolePasswords.edition}@${dbHost}:5432/${database.name}?sslmode=require'
+  sauvegarde: 'postgresql://gazette_sauvegarde:${rolePasswords.sauvegarde}@${dbHost}:5432/${database.name}?sslmode=require'
+}
+
 var secrets = concat(
   [
     { name: 'database-url', value: databaseUrl }
+    { name: 'database-url-collecte', value: roleUrl.collecte }
+    { name: 'database-url-edition', value: roleUrl.edition }
+    { name: 'database-url-sauvegarde', value: roleUrl.sauvegarde }
+    { name: 'role-password-collecte', value: rolePasswords.collecte }
+    { name: 'role-password-edition', value: rolePasswords.edition }
+    { name: 'role-password-sauvegarde', value: rolePasswords.sauvegarde }
+    { name: 'role-password-lecture', value: rolePasswords.lecture }
     { name: 'site-blob-sas', value: siteSas }
   ],
   empty(alertWebhookUrl) ? [] : [{ name: 'alert-webhook-url', value: alertWebhookUrl }],
@@ -177,6 +199,20 @@ var jobEnv = concat(
   ],
   empty(alertWebhookUrl) ? [] : [{ name: 'ALERT_WEBHOOK_URL', secretRef: 'alert-webhook-url' }]
 )
+
+// Environnement d'un job avec son rôle de base (le premier DATABASE_URL est remplacé).
+var envCollecte = concat([{ name: 'DATABASE_URL', secretRef: 'database-url-collecte' }], skip(jobEnv, 1))
+var envEdition = concat([{ name: 'DATABASE_URL', secretRef: 'database-url-edition' }], skip(jobEnv, 1))
+var envSauvegarde = concat([{ name: 'DATABASE_URL', secretRef: 'database-url-sauvegarde' }], skip(jobEnv, 1))
+// gazette-mlops garde l'administrateur : migrations, registre du modèle, pose des rôles.
+// gazette-restauration aussi : il crée le schéma dans la base vide gazette_restauration.
+var envMlops = concat(jobEnv, [
+  { name: 'MLOPS_ARGS', value: 'status' }
+  { name: 'ROLE_PASSWORD_COLLECTE', secretRef: 'role-password-collecte' }
+  { name: 'ROLE_PASSWORD_EDITION', secretRef: 'role-password-edition' }
+  { name: 'ROLE_PASSWORD_SAUVEGARDE', secretRef: 'role-password-sauvegarde' }
+  { name: 'ROLE_PASSWORD_LECTURE', secretRef: 'role-password-lecture' }
+])
 
 // Le conteneur tourne en UID 10001 (Dockerfile) : le partage lui appartient.
 var dataVolume = {
@@ -212,7 +248,7 @@ resource collecteJob 'Microsoft.App/jobs@2024-03-01' = {
           image: image
           command: ['python', '-m', 'gazette.jobs']
           args: ['collecte']
-          env: jobEnv
+          env: envCollecte
           resources: { cpu: json('0.5'), memory: '1Gi' }
           volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
         }
@@ -252,7 +288,7 @@ resource editionJob 'Microsoft.App/jobs@2024-03-01' = {
           image: image
           command: ['python', '-m', 'gazette.jobs']
           args: ['edition']
-          env: jobEnv
+          env: envEdition
           resources: { cpu: json('2.0'), memory: '4Gi' }
           volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
         }
@@ -288,7 +324,7 @@ resource editionEssaiJob 'Microsoft.App/jobs@2024-03-01' = {
           image: image
           command: ['python', '-m', 'gazette.jobs']
           args: ['edition', '--essai']
-          env: jobEnv
+          env: envEdition
           resources: { cpu: json('2.0'), memory: '4Gi' }
           volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
         }
@@ -325,7 +361,7 @@ resource mlopsJob 'Microsoft.App/jobs@2024-03-01' = {
           name: 'mlops'
           image: image
           command: ['sh', '-c', 'python -m gazette.mlops $MLOPS_ARGS']
-          env: concat(jobEnv, [{ name: 'MLOPS_ARGS', value: 'status' }])
+          env: envMlops
           resources: { cpu: json('2.0'), memory: '4Gi' }
           volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
         }
@@ -365,7 +401,7 @@ resource sauvegardeJob 'Microsoft.App/jobs@2024-03-01' = {
           image: image
           command: ['python', '-m', 'gazette.backup']
           args: ['sauvegarder']
-          env: jobEnv
+          env: envSauvegarde
           resources: { cpu: json('0.5'), memory: '1Gi' }
           volumeMounts: [{ volumeName: 'data', mountPath: '/data' }]
         }

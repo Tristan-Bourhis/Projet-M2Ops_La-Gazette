@@ -54,6 +54,7 @@ def test_migrations_are_applied_once(conn):
         "004_creer_tables_themes.sql",
         "005_cycle_modele.sql",
         "006_editions.sql",
+        "007_roles.sql",
     ]
     assert migrate(conn, MIGRATIONS) == []
 

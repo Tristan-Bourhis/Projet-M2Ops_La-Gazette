@@ -18,6 +18,7 @@ bord et les alertes les lisent (catalogue dans ``docs/supervision.md``). Pas de 
 import json
 import logging
 import os
+import resource
 import secrets
 import sys
 import time
@@ -99,6 +100,10 @@ class JobTimer:
             "code": code,
             "duree_s": round(time.monotonic() - self.started, 3),
         }
+        # Mesures pour justifier les limites CPU/mémoire des jobs (docs/infra.md).
+        usage = resource.getrusage(resource.RUSAGE_SELF)
+        record["cpu_s"] = round(usage.ru_utime + usage.ru_stime, 2)
+        record["memoire_max_mo"] = round(usage.ru_maxrss / 1024, 1)  # Linux : en Kio
         if erreur:
             record["erreur"] = erreur
         level = logging.INFO if code == 0 else logging.ERROR

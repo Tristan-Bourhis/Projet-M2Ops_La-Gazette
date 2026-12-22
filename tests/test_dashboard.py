@@ -62,7 +62,7 @@ EMITTED = {
     # observability.JsonFormatter
     "evenement", "etape", "execution", "niveau", "job", "exception",
     # job_fin
-    "statut", "duree_s",
+    "statut", "duree_s", "cpu_s", "memoire_max_mo",
     # source (collect.py)
     "source", "ecrits", "recus", "duree_ms",
     # metriques collecte

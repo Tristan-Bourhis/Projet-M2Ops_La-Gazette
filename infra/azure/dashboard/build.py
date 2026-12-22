@@ -67,6 +67,7 @@ JOBS = (
 | extend job = tostring(d.job), duree = todouble(d.duree_s), ok = tostring(d.statut) == "ok"
 | summarize executions = count(), reussite_pct = round(100.0 * countif(ok) / count(), 1),
             duree_mediane_s = round(percentile(duree, 50), 1), duree_max_s = round(max(duree), 1),
+            cpu_max_s = max(todouble(d.cpu_s)), memoire_max_mo = max(todouble(d.memoire_max_mo)),
             derniere = max(TimeGenerated) by job
 | order by job asc"""
 )

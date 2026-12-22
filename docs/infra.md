@@ -171,3 +171,40 @@ Le responsable d'exploitation de la semaine complète ce tableau et le note au j
 - Static Web Apps, quotas du plan Free : learn.microsoft.com/azure/static-web-apps/quotas
 - Site statique d'un compte de stockage : learn.microsoft.com/azure/storage/blobs/storage-blob-static-website
 - Restriction de régions Azure for Students : learn.microsoft.com/answers (plusieurs fils, 2025-2026)
+
+## Limites de ressources (TD 8)
+
+Chaque limite est posée en code et justifiée par une mesure. Les jobs mesurent eux-mêmes
+leur pic de mémoire et leur temps CPU (`job_fin` : `memoire_max_mo`, `cpu_s`), visibles dans
+le tableau de bord (section 2, « Exécutions par job »).
+
+| Ressource | Limite | Où | Mesure qui la justifie |
+|---|---|---|---|
+| `gazette-collecte` | 0,5 vCPU, 1 Gio, 15 min max | `main.bicep` | passage ≈ 10 s de travail, pas de modèle chargé ; pic mémoire : *à relever* |
+| `gazette-edition` (et essai) | 2 vCPU, 4 Gio, 30 min max | `main.bicep` | regroupement 46,8 s (21/12), encodeur + UMAP/HDBSCAN en mémoire ; pic : *à relever* ; avec 1 vCPU le regroupement doublerait et rognerait la marge avant 7 h 30 |
+| `gazette-sauvegarde`, `gazette-restauration` | 0,5 vCPU, 1 Gio, 30 min max | `main.bicep` | lecture séquentielle et gzip, un fichier à la fois |
+| `gazette-mlops` | 2 vCPU, 4 Gio, 30 min max | `main.bicep` | même calcul que l'édition (réévaluation de la veille) |
+| Nouvelles tentatives | 0 (1 pour la sauvegarde) | `replicaRetryLimit` | une édition relancée en double publierait deux fois ; la sauvegarde, elle, est rejouable |
+| Connexions à la base | 3 par job, 5 en lecture, 2 pour la sauvegarde | `src/gazette/roles.py` | B1ms ≈ 50 connexions ; un job en boucle ne peut pas les épuiser |
+| Durée d'une requête | 60 s collecte, 300 s édition, 900 s sauvegarde, 30 s lecture | `roles.py` (`statement_timeout`) | requête la plus longue mesurée < 5 s hors regroupement |
+| Transaction inactive | 60 à 900 s | `roles.py` | une session oubliée ne bloque pas les migrations |
+| Journaux | 0,1 Go/jour, 30 jours | `main.bicep` | ≈ 0,002 Go/jour mesurés (22/12) : 50 fois de marge, et le crédit est protégé |
+| Coût | budget 20 $/mois, alertes 50/80/100 % | `budget.bicep` | ≈ 1 à 2 $/mois estimés |
+
+## Un rôle de base par usage (TD 8)
+
+Avant : tous les jobs se connectaient avec l'administrateur. Maintenant
+(`migrations/007_roles.sql`, `src/gazette/roles.py`, testé dans `tests/test_roles.py`) :
+
+| Rôle | Utilisé par | Peut écrire | Ne peut pas |
+|---|---|---|---|
+| `gazette` (administrateur) | `gazette-mlops` (migrations, registre du modèle, pose des rôles), `gazette-restauration` (crée le schéma dans la base vide) | tout | — |
+| `gazette_collecte` | `gazette-collecte` | `sources`, `articles_propres`, `rejets`, `controles_qualite` | publier une édition, supprimer, créer une table |
+| `gazette_edition` | `gazette-edition`, `gazette-edition-essai` | nettoyage + `runs`, `themes`, `embeddings`, `articles_themes`, `editions` | modifier les sources, le registre du modèle |
+| `gazette_sauvegarde` | `gazette-sauvegarde` | rien (lecture seule) | — |
+| `gazette_lecture` | consultation humaine, requêtes d'exploitation | rien (lecture seule) | — |
+
+Les mots de passe des rôles ne sont dans aucun fichier : ils sont dérivés du mot de passe
+administrateur au déploiement et stockés en secrets des jobs. Seul l'administrateur peut
+migrer : un job applicatif qui trouverait une migration en attente s'arrête avec un message
+clair (le déploiement continu migre d'abord, avec `gazette-mlops`).
