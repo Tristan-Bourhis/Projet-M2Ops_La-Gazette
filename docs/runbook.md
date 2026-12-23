@@ -3,7 +3,11 @@
 Deux alertes réelles, définies en code (`infra/azure/alerts.bicep`, requêtes dans
 `infra/azure/alerts/*.kql`), évaluées par Azure Monitor toutes les 30 minutes sur les
 journaux des jobs. Elles arrivent **par e-mail** (groupe d'actions `gazette-equipe`) chez le
-responsable de la semaine et son binôme (`docs/exploitation.md`).
+responsable de la semaine et son binôme (`docs/exploitation.md`) : depuis le 23/12,
+`riad.boutria@efrei.net` et `tristan.bourhis@efrei.net`, toutes deux vérifiées. Un
+`deploy.sh` doit être lancé avec
+`ALERT_EMAILS='["riad.boutria@efrei.net","tristan.bourhis@efrei.net"]'`, sinon seule
+l'adresse du budget reste destinataire.
 
 | Alerte (règle Azure) | Gravité | Se déclenche quand | Destinataires | Silence après envoi |
 |---|---|---|---|---|
