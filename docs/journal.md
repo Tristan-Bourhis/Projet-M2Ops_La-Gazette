@@ -4,6 +4,21 @@ Une entrée par incident ou par geste d'exploitation : date, ce qui s'est passé
 fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
 (`docs/exploitation.md`) y note aussi, une fois par semaine, le coût Azure consommé.
 
+## 2026-12-23 (soir) — TD 8 en production : rôles, sauvegarde, restauration testée (Riad, Tristan)
+
+- **Ce qui s'est passé** : PR nº 12 (TD 8) approuvée par Tristan et fusionnée ; CI nº 82
+  verte (11 min), nouvelle image `20261223184258-5b10dd7` déployée automatiquement. Journaux
+  JSON et métriques métier actifs.
+- **Ce qu'on a fait** : `deploy.sh` (tâches `gazette-sauvegarde` et `gazette-restauration`,
+  un rôle de base par usage posé par `gazette-mlops roles` en 45 s, alertes vers Riad et
+  Tristan, adresse de Tristan vérifiée) ; collecte relancée avec son rôle `gazette_collecte` :
+  réussie ; première sauvegarde (7 427 lignes, 4 éditions, 5,0 Mo, 4,8 s) ; **restauration
+  testée** dans une base vide : réussie, aucun écart, 46 s (test complet 92 s), base de test
+  supprimée ; pics de mémoire relevés (collecte 59 Mo, réévaluation du modèle 1 505 Mo).
+- **Ce qu'on a changé** : `bin/test-restauration` (option `--name` de la CLI Azure, l'ancienne
+  `-d` refusée) ; tableaux de restauration (`docs/supervision.md`) et des limites
+  (`docs/infra.md`) remplis avec les mesures.
+
 ## 2026-12-23 — Panne simulée : collecte arrêtée 23 h, alerte déclenchée mais jamais reçue (Riad)
 
 - **Ce qui s'est passé** : panne volontaire le 22/12 à 12 h 46 UTC (planification de la

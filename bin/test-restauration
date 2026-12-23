@@ -16,9 +16,9 @@ server="$(az postgres flexible-server list -g "$rg" --query '[0].name' -o tsv)"
 t0="$(date +%s)"
 
 echo "1/3 Base vide gazette_restauration sur $server"
-az postgres flexible-server db delete -g "$rg" -s "$server" -d gazette_restauration --yes \
+az postgres flexible-server db delete -g "$rg" --server-name "$server" --name gazette_restauration --yes \
   -o none 2>/dev/null || true
-az postgres flexible-server db create -g "$rg" -s "$server" -d gazette_restauration -o none
+az postgres flexible-server db create -g "$rg" --server-name "$server" --name gazette_restauration -o none
 
 echo "2/3 Restauration de la sauvegarde « $source »"
 az containerapp job update -n gazette-restauration -g "$rg" \
@@ -41,7 +41,7 @@ echo "Détail (table par table, dans 5 à 10 min dans Log Analytics) :"
 echo "  ContainerAppConsoleLogs_CL | where ContainerGroupName_s startswith '$execution'"
 echo "  | extend d = parse_json(Log_s) | where tostring(d.etape) == 'restauration' | project Log_s"
 if [ "${GARDER:-0}" != 1 ]; then
-  az postgres flexible-server db delete -g "$rg" -s "$server" -d gazette_restauration --yes -o none
+  az postgres flexible-server db delete -g "$rg" --server-name "$server" --name gazette_restauration --yes -o none
   echo "Base gazette_restauration supprimée."
 fi
 [ "$status" = Succeeded ]

@@ -122,7 +122,17 @@ Restaurations réelles (une ligne par test, détail dans `docs/journal.md`) :
 
 | Date | Sauvegarde restaurée | Lignes | Éditions | Durée du job | Test complet | Écarts |
 |---|---|---|---|---|---|---|
-| | | | | | | |
+| 23/12/2026 19:16 UTC | `2026-12-23` (faite à 19:11, 5,0 Mo, 4,8 s) | 7 427 dans 12 tables | 4 pages | 46 s (dont 1,3 s de rechargement) | 92 s | aucun |
+
+Détail du 23/12 (`gazette-restauration-ji0np08`) : sources 8, articles_propres 2 595, rejets
+133, controles_qualite 616, embeddings 2 004, runs 12, themes 103, articles_themes 1 948,
+versions_modele 1, promotions_modele 1, relectures_modele 0, editions 6 ; empreintes des 4
+pages d'édition vérifiées. L'essentiel de la durée est le démarrage du conteneur : le
+rechargement lui-même prend 1,3 s pour ≈ 2 600 articles. **Délai de remise en service si la
+base était perdue** : ≈ 2 min de restauration (mesuré), plus ≈ 10 min pour recréer un serveur
+avec `deploy.sh`, soit ≈ 15 min, et jusqu'à 24 h de données perdues (sauvegarde nocturne).
+Les sauvegardes Azure de la base (à la seconde, 7 jours) réduisent cette perte si le serveur
+existe encore.
 
 ## Panne simulée (22-23/12/2026) : collecte arrêtée
 

@@ -180,10 +180,10 @@ le tableau de bord (section 2, « Exécutions par job »).
 
 | Ressource | Limite | Où | Mesure qui la justifie |
 |---|---|---|---|
-| `gazette-collecte` | 0,5 vCPU, 1 Gio, 15 min max | `main.bicep` | passage ≈ 10 s de travail, pas de modèle chargé ; pic mémoire : *à relever* |
-| `gazette-edition` (et essai) | 2 vCPU, 4 Gio, 30 min max | `main.bicep` | regroupement 46,8 s (21/12), encodeur + UMAP/HDBSCAN en mémoire ; pic : *à relever* ; avec 1 vCPU le regroupement doublerait et rognerait la marge avant 7 h 30 |
-| `gazette-sauvegarde`, `gazette-restauration` | 0,5 vCPU, 1 Gio, 30 min max | `main.bicep` | lecture séquentielle et gzip, un fichier à la fois |
-| `gazette-mlops` | 2 vCPU, 4 Gio, 30 min max | `main.bicep` | même calcul que l'édition (réévaluation de la veille) |
+| `gazette-collecte` | 0,5 vCPU, 1 Gio, 15 min max | `main.bicep` | mesuré le 23/12 : 13 s, 1,4 s de CPU, **59 Mo** de pic. Surdimensionnée (×17) : 0,25 vCPU / 0,5 Gio (le plus petit format) suffirait ; on garde la marge tant que le coût reste dans la franchise gratuite (≈ 0 €), réduction notée pour la suite |
+| `gazette-edition` (et essai) | 2 vCPU, 4 Gio, 30 min max | `main.bicep` | regroupement 46,8 s (21/12) ; le même calcul fait par `gazette-mlops` (réévaluation de la veille, 23/12) : **1 505 Mo** de pic, 41,5 s de CPU pour 36,7 s, donc les 2 vCPU sont utilisés. 2 Gio serait trop juste (une journée chargée en articles dépasserait), 4 Gio laisse ×2,7 de marge |
+| `gazette-sauvegarde`, `gazette-restauration` | 0,5 vCPU, 1 Gio, 30 min max | `main.bicep` | mesuré le 23/12 : sauvegarde 4,8 s, **57 Mo** ; restauration 1,4 s, **59 Mo** (lecture et écriture en flux, un fichier à la fois : la mémoire ne grandit pas avec la base) |
+| `gazette-mlops` | 2 vCPU, 4 Gio, 30 min max | `main.bicep` | réévaluation : **1 505 Mo** et 36,7 s (23/12) ; commandes d'administration (`status`, `roles`) : 54 Mo, < 1 s |
 | Nouvelles tentatives | 0 (1 pour la sauvegarde) | `replicaRetryLimit` | une édition relancée en double publierait deux fois ; la sauvegarde, elle, est rejouable |
 | Connexions à la base | 3 par job, 5 en lecture, 2 pour la sauvegarde | `src/gazette/roles.py` | B1ms ≈ 50 connexions ; un job en boucle ne peut pas les épuiser |
 | Durée d'une requête | 60 s collecte, 300 s édition, 900 s sauvegarde, 30 s lecture | `roles.py` (`statement_timeout`) | requête la plus longue mesurée < 5 s hors regroupement |
