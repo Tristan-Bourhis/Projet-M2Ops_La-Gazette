@@ -2,20 +2,39 @@
 
 import argparse
 import json
+import logging
 import os
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 from gazette.db import PostgresThemeStore, connect, migrate
 from gazette.evaluation import load_policy
+from gazette.observability import JobTimer, push_metrics, setup_logging
 from gazette.registry import Registry
 from gazette.themes import load_config, load_encoder, run_themes
 
+logger = logging.getLogger("gazette.mlops")
+
 
 def main():
+    # Journaux JSON sur la sortie d'erreur : la sortie standard reste le résultat
+    # (une ligne JSON), lu par bin/evaluate-ci, bin/deploy-model et les tests.
+    setup_logging("mlops", stream=sys.stderr)
+    timer = JobTimer("mlops")
+    try:
+        code = _main()
+    except Exception as exc:
+        logger.exception("Commande mlops en échec : %s", exc)
+        return timer.finish(1, f"{type(exc).__name__} : {exc}")
+    return timer.finish(code)
+
+
+def _main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "action", choices=["evaluate", "promote", "rollback", "status", "review", "review-export"]
+        "action",
+        choices=["evaluate", "promote", "rollback", "status", "review", "review-export", "roles"],
     )
     parser.add_argument(
         "--window",
@@ -35,6 +54,10 @@ def main():
         registry = Registry(conn)
         if args.action == "status":
             result = registry.production()
+        elif args.action == "roles":
+            from gazette.roles import apply, passwords_from_env
+
+            result = apply(conn, passwords_from_env())
         elif args.action == "rollback":
             result = registry.activate(None, args.actor, "rollback")
         elif args.action == "promote":
@@ -71,6 +94,18 @@ def main():
                 started_at=datetime.now(UTC),
             )
             print(json.dumps(result, default=str, ensure_ascii=False))
+            evaluation = result["evaluation"]
+            push_metrics(
+                "modele",
+                mode="ci" if not args.promote else "promotion",
+                fenetre=args.window,
+                run_id=result["run_id"],
+                nb_articles=result["nb_articles"],
+                **result["metriques"],
+                verdict=evaluation["verdict"],
+                raisons=evaluation.get("raisons", []),
+                version=evaluation.get("version"),
+            )
             if result["evaluation"]["verdict"] != "candidat":
                 return 1
             result = registry.candidate(result["run_id"], config, policy)

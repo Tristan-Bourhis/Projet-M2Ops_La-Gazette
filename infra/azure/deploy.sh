@@ -6,7 +6,7 @@
 #   IMAGE=ghcr.io/tristan-bourhis/projet-m2ops_la-gazette:<tag> \
 #   DB_PASSWORD='...' BUDGET_EMAILS='a@efrei.net,b@efrei.net' sh infra/azure/deploy.sh
 #
-# Facultatif : ALERT_WEBHOOK_URL, REGISTRY_USER + REGISTRY_PASSWORD (paquet GHCR privé),
+# Facultatif : ALERT_EMAILS (JSON, défaut : BUDGET_EMAILS), ALERT_WEBHOOK_URL, REGISTRY_USER + REGISTRY_PASSWORD (paquet GHCR privé),
 # RG (défaut gazette-prod), LOCATION (défaut spaincentral).
 set -eu
 
@@ -16,21 +16,21 @@ LOCATION=${LOCATION:-spaincentral}
 : "${DB_PASSWORD:?DB_PASSWORD manquant (au moins 12 caractères, jamais dans Git)}"
 : "${BUDGET_EMAILS:?BUDGET_EMAILS manquant : adresses de l équipe, séparées par des virgules}"
 
-echo "1/5 Fournisseurs Azure"
+echo "1/8 Fournisseurs Azure"
 for ns in Microsoft.App Microsoft.DBforPostgreSQL Microsoft.OperationalInsights \
     Microsoft.Storage Microsoft.Consumption; do
   az provider register --namespace "$ns" --wait -o none
 done
 
-echo "2/5 Budget mensuel et alertes de coût (abonnement)"
+echo "2/8 Budget mensuel et alertes de coût (abonnement)"
 emails=$(python3 -c 'import json, sys; print(json.dumps([e.strip() for e in sys.argv[1].split(",") if e.strip()]))' "$BUDGET_EMAILS")
 az deployment sub create --name gazette-budget --location "$LOCATION" \
   --template-file infra/azure/budget.bicep --parameters contactEmails="$emails" -o none
 
-echo "3/5 Groupe de ressources $RG ($LOCATION)"
+echo "3/8 Groupe de ressources $RG ($LOCATION)"
 az group create --name "$RG" --location "$LOCATION" -o none
 
-echo "4/5 Ressources (base, stockage, journaux, jobs) : plusieurs minutes la première fois"
+echo "4/8 Ressources (base, stockage, journaux, jobs) : plusieurs minutes la première fois"
 az deployment group create --name gazette-prod --resource-group "$RG" \
   --template-file infra/azure/main.bicep \
   --parameters image="$IMAGE" dbPassword="$DB_PASSWORD" \
@@ -40,10 +40,22 @@ az deployment group create --name gazette-prod --resource-group "$RG" \
 
 output() { python3 -c 'import json, sys; print(json.load(open("/tmp/gazette-outputs.json"))[sys.argv[1]]["value"])' "$1"; }
 
-echo "5/5 Site statique (conteneur \$web) : réglage hors Bicep, côté service blob"
+echo "Rôles de base par usage (migration 007, mots de passe et limites) : job gazette-mlops"
+sh bin/azure-mlops "roles"
+
+echo "5/8 Site statique (conteneur \$web) : réglage hors Bicep, côté service blob"
 az storage blob service-properties update --account-name "$(output storageAccount)" \
   --auth-mode key --static-website --index-document index.html \
   --404-document index.html -o none
+
+echo "6/8 Tableau de bord (Azure Workbook, infra/azure/dashboard.bicep)"
+az deployment group create --name gazette-dashboard --resource-group "$RG" \
+  --template-file infra/azure/dashboard.bicep -o none
+
+echo "7/8 Alertes par e-mail (infra/azure/alerts.bicep ; que faire : docs/runbook.md)"
+az deployment group create --name gazette-alerts --resource-group "$RG" \
+  --template-file infra/azure/alerts.bicep \
+  --parameters alertEmails="${ALERT_EMAILS:-$emails}" -o none
 
 echo
 echo "Édition du jour (URL stable) : $(output siteUrl)"

@@ -1,0 +1,13 @@
+// Alerte 2 : aucune source n'a répondu depuis 2 h (collecte arrêtée, réseau, flux cassés).
+// Une ligne = alerte. Lit l'événement « source » (journaux JSON depuis le TD 5).
+let reponses = toscalar(ContainerAppConsoleLogs_CL
+    | where TimeGenerated > ago(2h) and ContainerJobName_s == "gazette-collecte"
+    | extend d = parse_json(Log_s)
+    | where tostring(d.evenement) == "source" and tostring(d.statut) in ("ok", "inchange")
+    | count);
+let derniere = toscalar(ContainerAppConsoleLogs_CL
+    | where TimeGenerated > ago(2d) and ContainerJobName_s == "gazette-collecte"
+    | summarize max(TimeGenerated));
+print reponses_2h = reponses, derniere_ligne_collecte = derniere
+| where reponses_2h == 0
+| extend message = "Collecte silencieuse depuis 2 h : voir docs/runbook.md (alerte 2)"

@@ -10,7 +10,13 @@ rg="${RG:-gazette-prod}"
 
 sh bin/azure-mlops "evaluate --promote --actor $actor" "$image"
 
-for job in gazette-collecte gazette-edition gazette-edition-essai gazette-mlops; do
+for job in gazette-collecte gazette-edition gazette-edition-essai gazette-mlops \
+    gazette-sauvegarde gazette-restauration; do
+  # Un job pas encore créé (infra/azure/deploy.sh pas relancé) n'empêche pas le déploiement.
+  if ! az containerapp job show -n "$job" -g "$rg" --query name -o tsv >/dev/null 2>&1; then
+    echo "$job : absent (relancer infra/azure/deploy.sh)"
+    continue
+  fi
   az containerapp job update -n "$job" -g "$rg" --image "$image" \
     --set-env-vars "GAZETTE_IMAGE=$image" -o none
   echo "$job : $image"

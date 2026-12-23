@@ -1,0 +1,337 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "name": "titre",
+      "content": {
+        "json": "# La Gazette — tableau de bord\nProduction Azure (Spain Central). Données : journaux JSON des jobs (`ContainerAppConsoleLogs_CL`, catalogue dans `docs/supervision.md`), métriques Azure de la base, Resource Graph. Défini en code : `infra/azure/dashboard/`."
+      }
+    },
+    {
+      "type": 1,
+      "name": "t-aujourdhui",
+      "content": {
+        "json": "## 1. La gazette aujourd'hui"
+      }
+    },
+    {
+      "type": 3,
+      "name": "aujourdhui",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nlet C = G | where TimeGenerated >= startofday(now()) and evenement == \"source\"\n| summarize articles_collectes_aujourdhui = sum(toint(d.ecrits)),\n            sources_repondantes = dcountif(tostring(d.source),\n                                           tostring(d.statut) in (\"ok\", \"inchange\")),\n            derniere_collecte = max(TimeGenerated)\n| extend k = 1;\nlet E = G | where TimeGenerated >= startofday(now()) and evenement == \"metriques\"\n    and etape == \"edition\" and tobool(d.essai) == false\n| top 1 by TimeGenerated desc\n| project edition = tostring(d.statut), heure_publication = tostring(d.heure_publication),\n          themes = toint(d.themes), articles = toint(d.articles), sources = toint(d.sources),\n          controles_ko = tostring(d.controles_ko), version_modele = tostring(d.version_modele),\n          execution_edition = execution\n| extend k = 1;\nlet J = G | where TimeGenerated > ago(1d) and evenement == \"job_fin\"\n| summarize jobs_en_echec_24h = countif(tostring(d.statut) == \"echec\")\n| extend k = 1;\nprint k = 1\n| join kind=leftouter E on k\n| join kind=leftouter C on k\n| join kind=leftouter J on k\n| extend edition = iff(isempty(edition), \"pas encore publiée\", edition)\n| project-away k*",
+        "size": 0,
+        "title": "Édition du jour et collecte depuis minuit (UTC)",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 1,
+      "name": "t-etapes",
+      "content": {
+        "json": "## 2. Par étape"
+      }
+    },
+    {
+      "type": 3,
+      "name": "etapes",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(30d) and evenement == \"metriques\" and etape == \"edition\"\n    and tobool(d.essai) == false\n| project TimeGenerated,\n          nettoyage = todouble(d.duree_nettoyage_s),\n          regroupement = todouble(d.duree_regroupement_s),\n          generation = todouble(d.duree_generation_s), controles = todouble(d.duree_controles_s),\n          publication = todouble(d.duree_publication_s), total = todouble(d.duree_totale_s)\n| order by TimeGenerated asc",
+        "size": 0,
+        "title": "Durée de chaque étape de l'enchaînement de 7 h (s, 30 jours)",
+        "timeContext": {
+          "durationMs": 2592000000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "barchart"
+      }
+    },
+    {
+      "type": 3,
+      "name": "jobs",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(7d) and evenement == \"job_fin\"\n| extend job = tostring(d.job), duree = todouble(d.duree_s), ok = tostring(d.statut) == \"ok\"\n| summarize executions = count(), reussite_pct = round(100.0 * countif(ok) / count(), 1),\n            duree_mediane_s = round(percentile(duree, 50), 1), duree_max_s = round(max(duree), 1),\n            cpu_max_s = max(todouble(d.cpu_s)), memoire_max_mo = max(todouble(d.memoire_max_mo)),\n            derniere = max(TimeGenerated) by job\n| order by job asc",
+        "size": 0,
+        "title": "Exécutions par job (7 jours) : réussite et durée",
+        "timeContext": {
+          "durationMs": 604800000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 1,
+      "name": "t-sources",
+      "content": {
+        "json": "## 3. Par source"
+      }
+    },
+    {
+      "type": 3,
+      "name": "sources",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(1d) and evenement == \"source\"\n| extend source = tostring(d.source), statut_source = tostring(d.statut)\n| summarize collectes = count(),\n            reponses_ok = countif(statut_source in (\"ok\", \"inchange\")),\n            echecs = countif(statut_source in (\"echec\", \"indisponible\", \"sommeil\")),\n            articles_ecrits = sum(toint(d.ecrits)), items_recus = sum(toint(d.recus)),\n            duree_mediane_ms = percentile(toint(d.duree_ms), 50),\n            arg_max(TimeGenerated, statut_source) by source\n| project source, dernier_statut = statut_source, derniere_reponse = TimeGenerated, collectes,\n          reponses_ok, echecs, articles_ecrits, items_recus, duree_mediane_ms\n| order by articles_ecrits desc",
+        "size": 0,
+        "title": "Sources sur 24 h : réponses, échecs, articles écrits",
+        "timeContext": {
+          "durationMs": 86400000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "sources-courbe",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(7d) and evenement == \"source\"\n| summarize articles = sum(toint(d.ecrits)) by source = tostring(d.source), bin(TimeGenerated, 6h)\n| order by TimeGenerated asc",
+        "size": 0,
+        "title": "Articles écrits par source (tranches de 6 h, 7 jours)",
+        "timeContext": {
+          "durationMs": 604800000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "timechart"
+      }
+    },
+    {
+      "type": 1,
+      "name": "t-machine",
+      "content": {
+        "json": "## 4. Machine et coût\nEstimation à partir des durées des jobs (hors démarrage des conteneurs) et des tarifs Consumption, franchises mensuelles déduites. Base PostgreSQL : 0 € pendant l'offre 12 mois (sinon ≈ 13 $/mois). Le **coût réel** est dans Gestion des coûts et relevé chaque semaine dans `docs/infra.md` ; budget de 20 $/mois avec alertes."
+      }
+    },
+    {
+      "type": 3,
+      "name": "cout",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nlet prix_vcpu_s = 0.000024; let prix_gib_s = 0.000003;\nlet gratuit_vcpu_s = 180000.0; let gratuit_gib_s = 360000.0;\nlet prix_go_journaux = 2.76; let gratuit_go_journaux = 5.0;\nlet taille = datatable(job: string, vcpu: real, gib: real) [\n    \"collecte\", 0.5, 1.0, \"edition\", 2.0, 4.0, \"edition-essai\", 2.0, 4.0, \"mlops\", 2.0, 4.0];\nlet J = G | where TimeGenerated >= startofmonth(now()) and evenement == \"job_fin\"\n| summarize secondes = sum(todouble(d.duree_s)) by job = tostring(d.job)\n| join kind=inner taille on job\n| summarize vcpu_s = sum(secondes * vcpu), gib_s = sum(secondes * gib)\n| extend k = 1;\nlet U = Usage | where TimeGenerated >= startofmonth(now()) and IsBillable == true\n| summarize go_journaux = sum(Quantity) / 1000.0\n| extend k = 1;\nprint k = 1\n| join kind=leftouter J on k\n| join kind=leftouter U on k\n| extend vcpu_s = coalesce(vcpu_s, 0.0), gib_s = coalesce(gib_s, 0.0),\n         go_journaux = coalesce(go_journaux, 0.0)\n| extend cout_jobs_usd = round(max_of(vcpu_s - gratuit_vcpu_s, 0.0) * prix_vcpu_s\n                             + max_of(gib_s - gratuit_gib_s, 0.0) * prix_gib_s, 2),\n         cout_journaux_usd = round(max_of(go_journaux - gratuit_go_journaux, 0.0)\n                                   * prix_go_journaux, 2),\n         franchise_vcpu_utilisee_pct = round(100.0 * vcpu_s / gratuit_vcpu_s, 1)\n| project vcpu_s = round(vcpu_s), gib_s = round(gib_s), franchise_vcpu_utilisee_pct,\n          cout_jobs_usd, go_journaux = round(go_journaux, 3), cout_journaux_usd",
+        "size": 0,
+        "title": "Consommation et coût estimé du mois en cours",
+        "timeContext": {
+          "durationMs": 2678400000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 10,
+      "name": "machine-base",
+      "content": {
+        "version": "MetricsItem/2.0",
+        "size": 0,
+        "chartType": 2,
+        "resourceType": "microsoft.dbforpostgresql/flexibleservers",
+        "metricScope": 0,
+        "resourceIds": [
+          "__DB_ID__"
+        ],
+        "timeContext": {
+          "durationMs": 604800000
+        },
+        "metrics": [
+          {
+            "namespace": "microsoft.dbforpostgresql/flexibleservers",
+            "metric": "microsoft.dbforpostgresql/flexibleservers--cpu_percent",
+            "aggregation": 4
+          },
+          {
+            "namespace": "microsoft.dbforpostgresql/flexibleservers",
+            "metric": "microsoft.dbforpostgresql/flexibleservers--memory_percent",
+            "aggregation": 4
+          },
+          {
+            "namespace": "microsoft.dbforpostgresql/flexibleservers",
+            "metric": "microsoft.dbforpostgresql/flexibleservers--storage_percent",
+            "aggregation": 4
+          }
+        ],
+        "title": "Base PostgreSQL B1ms : CPU, mémoire et disque (%, 7 jours)",
+        "gridSettings": {
+          "rowLimit": 10000
+        }
+      }
+    },
+    {
+      "type": 1,
+      "name": "t-modele",
+      "content": {
+        "json": "## 5. Modèle sur 30 jours"
+      }
+    },
+    {
+      "type": 3,
+      "name": "modele-courbe",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(30d) and evenement == \"metriques\" and etape == \"modele\"\n    and isnotempty(d.silhouette)\n| project TimeGenerated, silhouette = todouble(d.silhouette), part_bruit = todouble(d.part_bruit)\n| order by TimeGenerated asc",
+        "size": 0,
+        "title": "Silhouette et part de bruit des runs (30 jours)",
+        "timeContext": {
+          "durationMs": 2592000000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "linechart"
+      }
+    },
+    {
+      "type": 3,
+      "name": "modele-table",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(30d) and evenement == \"metriques\" and etape == \"modele\"\n| project TimeGenerated, mode = coalesce(tostring(d.mode), \"quotidien\"), run_id = toint(d.run_id),\n          nb_articles = toint(d.nb_articles), themes = toint(d.themes),\n          taille_mediane = todouble(d.taille_mediane), part_bruit = todouble(d.part_bruit),\n          silhouette = todouble(d.silhouette), verdict = tostring(d.verdict),\n          raisons = tostring(d.raisons), version = tostring(d.version), execution\n| order by TimeGenerated desc",
+        "size": 0,
+        "title": "Runs évalués : verdict et version",
+        "timeContext": {
+          "durationMs": 2592000000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 1,
+      "name": "t-slo",
+      "content": {
+        "json": "## 6. SLO, sécurité et conformité\nObjectifs définis dans `docs/supervision.md` ; mesurés sur 30 jours glissants."
+      }
+    },
+    {
+      "type": 3,
+      "name": "slo",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nlet debut = toscalar(G | where TimeGenerated > ago(30d) and evenement == \"job_fin\"\n    | summarize min(TimeGenerated));\nlet fin = iff(now() > startofday(now()) + 6h + 30m, startofday(now()), startofday(now()) - 1d);\n// Avant le premier job_fin (journaux JSON), aucun jour n'est compté : debut = demain.\nlet jours = range jour from startofday(coalesce(debut, now() + 1d)) to fin step 1d;\nlet publiees = G | where TimeGenerated > ago(31d) and evenement == \"metriques\"\n    and etape == \"edition\"\n    and tobool(d.essai) == false and tostring(d.statut) == \"publiee\"\n    and totimespan(tostring(d.heure_publication)) <= 7h + 30m\n| summarize by jour = startofday(TimeGenerated) | extend ok = 1;\nlet s1 = jours | join kind=leftouter publiees on jour\n| summarize total = count(), bons = countif(ok == 1)\n| extend slo = \"Édition publiée avant 7 h 30, chaque jour\", objectif = 95.0;\nlet s2 = G | where TimeGenerated > ago(30d) and evenement == \"metriques\" and etape == \"collecte\"\n| summarize total = count(), bons = countif(toint(d.ok) >= 6)\n| extend slo = \"Collectes avec au moins 6 sources qui répondent\", objectif = 95.0;\nlet s3 = G | where TimeGenerated > ago(30d) and evenement == \"metriques\" and etape == \"edition\"\n    and tobool(d.essai) == false\n| summarize total = count(), bons = countif(todouble(d.duree_totale_s) < 600)\n| extend slo = \"Enchaînement de 7 h en moins de 10 min\", objectif = 99.0;\nunion s1, s2, s3\n| extend mesure_pct = iff(total == 0, real(null), round(100.0 * bons / total, 1))\n| extend statut = case(total == 0, \"pas encore de données\",\n                       mesure_pct >= objectif, \"respecté\", \"NON respecté\")\n| project slo, objectif, mesure_pct, bons, total, statut",
+        "size": 0,
+        "title": "SLO sur 30 jours",
+        "timeContext": {
+          "durationMs": 2678400000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "securite-journaux",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(7d)\n| summarize lignes_error = countif(tostring(d.niveau) == \"ERROR\"),\n            jobs_en_echec = countif(evenement == \"job_fin\" and tostring(d.statut) == \"echec\"),\n            exceptions = countif(isnotempty(tostring(d.exception))),\n            sources_mises_en_sommeil = countif(evenement == \"source_mise_en_sommeil\"),\n            alertes_non_envoyees = countif(evenement == \"alerte_non_envoyee\"),\n            images_en_service = dcount(ContainerImage_s),\n            lignes_non_json = countif(isnull(d))",
+        "size": 0,
+        "title": "Indicateurs d'exploitation et de conformité des journaux (7 jours)",
+        "timeContext": {
+          "durationMs": 604800000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "sauvegardes",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let G = ContainerAppConsoleLogs_CL\n| extend d = parse_json(Log_s)\n| extend evenement = tostring(d.evenement), etape = tostring(d.etape),\n         execution = coalesce(tostring(d.execution), ContainerGroupName_s);\nG | where TimeGenerated > ago(30d) and evenement == \"metriques\"\n    and etape in (\"sauvegarde\", \"restauration\")\n| project TimeGenerated, etape, ok = coalesce(tostring(d.ok), \"true\"),\n          lignes = toint(d.lignes), editions = toint(d.editions),\n          mo = round(todouble(d.octets) / 1048576, 2), duree_s = todouble(d.duree_s),\n          ecarts = tostring(d.ecarts), execution\n| order by TimeGenerated desc",
+        "size": 0,
+        "title": "Sauvegardes quotidiennes et restaurations testées (30 jours)",
+        "timeContext": {
+          "durationMs": 2592000000
+        },
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "__WORKSPACE_ID__"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "securite-ressources",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "resources\n| where resourceGroup =~ \"gazette-prod\"\n| where type in~ (\"microsoft.storage/storageaccounts\", \"microsoft.dbforpostgresql/flexibleservers\",\n                  \"microsoft.operationalinsights/workspaces\")\n| extend controle = case(\n    type =~ \"microsoft.storage/storageaccounts\",\n    strcat(\"HTTPS seul : \", tostring(properties.supportsHttpsTrafficOnly),\n           \" | TLS minimum : \", tostring(properties.minimumTlsVersion),\n           \" | accès anonyme aux blobs : \", tostring(properties.allowBlobPublicAccess)),\n    type =~ \"microsoft.dbforpostgresql/flexibleservers\",\n    strcat(\"Accès réseau public : \", tostring(properties.network.publicNetworkAccess),\n           \" | sauvegardes : \", tostring(properties.backup.backupRetentionDays), \" j\",\n           \" | géo-redondance : \", tostring(properties.backup.geoRedundantBackup)),\n    strcat(\"Rétention des journaux : \", tostring(properties.retentionInDays), \" j\",\n           \" | plafond : \", tostring(properties.workspaceCapping.dailyQuotaGb), \" Go/j\"))\n| project ressource = name, type, region = location, controle",
+        "size": 0,
+        "title": "Réglages de sécurité des ressources",
+        "queryType": 1,
+        "resourceType": "microsoft.resourcegraph/resources",
+        "crossComponentResources": [
+          "value::all"
+        ],
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "roles",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "authorizationresources\n| where type =~ \"microsoft.authorization/roleassignments\"\n| where tostring(properties.scope) contains \"/resourceGroups/gazette-prod\"\n| extend roleId = tolower(tostring(split(tostring(properties.roleDefinitionId), \"/\")[-1]))\n| extend role = case(roleId == \"b24988ac-6180-42a0-ab88-20f7382dd24c\", \"Contributeur\",\n                     roleId == \"8e3af657-a8ff-443c-a75c-2fe8c4bcb635\", \"Propriétaire\",\n                     roleId == \"acdd72a7-3385-48ef-bd42-f606fba81ae7\", \"Lecteur\", roleId)\n| project role, type_principal = tostring(properties.principalType),\n          principal = tostring(properties.principalId), portee = tostring(properties.scope)",
+        "size": 0,
+        "title": "Qui a des droits sur gazette-prod",
+        "queryType": 1,
+        "resourceType": "microsoft.resourcegraph/resources",
+        "crossComponentResources": [
+          "value::all"
+        ],
+        "visualization": "table"
+      }
+    }
+  ],
+  "fallbackResourceIds": [
+    "__WORKSPACE_ID__"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}

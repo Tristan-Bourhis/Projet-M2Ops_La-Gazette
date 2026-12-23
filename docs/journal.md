@@ -4,6 +4,33 @@ Une entrée par incident ou par geste d'exploitation : date, ce qui s'est passé
 fait, ce qu'on a changé. Le plus récent en haut. Le responsable de la semaine
 (`docs/exploitation.md`) y note aussi, une fois par semaine, le coût Azure consommé.
 
+## 2026-12-23 — Panne simulée : collecte arrêtée 23 h, alerte déclenchée mais jamais reçue (Riad)
+
+- **Ce qui s'est passé** : panne volontaire le 22/12 à 12 h 46 UTC (planification de la
+  collecte cassée). L'alerte « collecte silencieuse » s'est déclenchée à 14 h 59 (+ 2 h 13),
+  puis à chaque évaluation (42 fois), mais **aucun mail n'est arrivé** : l'adresse du groupe
+  d'actions n'avait pas été vérifiée (code Azure reçu le 22/12 à 13 h 25, expiré au bout de
+  30 min). Panne constatée le 23/12 à la reprise. L'édition du 23/12 est parue à 7 h 01
+  (26 h de collecte manquante évitées de justesse : articles encore < 24 h).
+- **Ce qu'on a fait** : runbook, alerte 2 : cron remis à `*/30 * * * *` et collecte relancée
+  à 11 h 44 UTC, réussie (panne totale : 22 h 58) ; diagnostic (`az graph query` sur les
+  alertes, groupe d'actions) ; adresse retirée et remise, vérifiée ; alerte de test créée à
+  11 h 54 UTC, mail reçu à 12 h 02 (≈ 7 min), test supprimé.
+- **Ce qu'on a changé** : runbook (vérification obligatoire de chaque adresse, test de bout
+  en bout, requête « l'alerte a-t-elle sonné ? ») ; compte rendu chronométré dans
+  `docs/supervision.md`. Reste à faire : ajouter Tristan comme second destinataire.
+
+## 2026-12-22 — Supervision en place : tableau de bord et deux alertes (Riad)
+
+- **Ce qui s'est passé** : 2e édition automatique d'affilée (7 h 01). Tableau de bord
+  (Azure Workbook) et deux alertes déployés en code ; toutes leurs requêtes vérifiées sur la
+  production (`python3 bin/check-dashboard`).
+- **Ce qu'on a fait** : relevé des tables de Log Analytics (`ContainerAppConsoleLogs_CL`,
+  colonne `Log_s`, déjà en JSON) ; correction d'une requête SLO refusée (comparaison d'heures
+  en texte).
+- **Ce qu'on a changé** : `infra/azure/dashboard.bicep`, `infra/azure/alerts.bicep`,
+  `docs/runbook.md`.
+
 ## 2026-12-21 — Première édition de 7 h publiée sans geste humain (Riad)
 
 - **Ce qui s'est passé** : l'édition planifiée a démarré à 7 h 00 (Paris) et a été
