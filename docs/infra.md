@@ -208,3 +208,37 @@ Les mots de passe des rôles ne sont dans aucun fichier : ils sont dérivés du 
 administrateur au déploiement et stockés en secrets des jobs. Seul l'administrateur peut
 migrer : un job applicatif qui trouverait une migration en attente s'arrête avec un message
 clair (le déploiement continu migre d'abord, avec `gazette-mlops`).
+
+## Outils de supervision : Azure ou les nôtres (TD 8)
+
+Ordres de grandeur relevés le 22/12/2026 (pages de tarifs Azure, région Europe ; à vérifier
+dans le calculateur avant tout changement d'échelle). Volume de la gazette : ≈ 0,002 Go de
+journaux par jour, 2 alertes, 2 personnes.
+
+| Besoin | Retenu | Coût pour nous | Écarté | Pourquoi écarté |
+|---|---|---|---|---|
+| Journaux | **Log Analytics** (reçoit la sortie des jobs sans agent) | 0 € : 5 Go/mois inclus, on en produit ≈ 0,06 ; au-delà ≈ 2,8 $/Go | Loki + Grafana sur une VM B1s | ≈ 8 €/mois de VM allumée en permanence, à mettre à jour et sauvegarder nous-mêmes |
+| Métriques métier | **Événements JSON poussés dans les journaux** (`push_metrics`) | 0 € (dans les 5 Go) | Prometheus + endpoint `/metrics` ; Azure Monitor métriques personnalisées | un job de 2 min n'est jamais là quand Prometheus passe (il faudrait un Pushgateway allumé) ; métriques personnalisées payantes et plus complexes à émettre |
+| Tableau de bord | **Azure Workbook en code** | 0 € (Workbooks gratuits, requêtes Analytics gratuites) | Azure Managed Grafana ; Grafana Cloud (offre gratuite) | Managed Grafana Standard : instance facturée à l'heure + utilisateurs actifs, soit plusieurs dizaines d'euros par mois ; Grafana Cloud : un compte et un jeton de plus à protéger, données hors Azure |
+| Alertes | **Alertes de requête Azure Monitor** + groupe d'actions e-mail | ≈ 0,5 à 1,5 $ par règle et par mois, soit ≈ 1 à 3 $/mois ; e-mails gratuits | Alertmanager auto-hébergé ; le webhook Discord du TD 4 (`ALERT_WEBHOOK_URL`) | Alertmanager : encore un service à faire tourner ; le webhook ne voit que ce que le code signale, pas un job qui ne démarre plus (c'est justement la panne simulée) |
+| Sauvegarde | **Notre job** + sauvegardes Azure de la base (incluses) | ≈ 0 € (quelques Mo sur le partage) | Azure Backup (coffre) | facturé par instance protégée + stockage, pour une base de quelques Mo |
+| Sécurité / conformité | **Resource Graph** dans le tableau de bord | 0 € | Microsoft Defender for Cloud (plans payants) | plans payants par ressource ; le niveau gratuit (recommandations) reste consultable |
+
+**Total de la supervision : ≈ 1 à 3 $/mois**, essentiellement les deux règles d'alerte.
+L'équivalent auto-hébergé (une VM pour Loki, Grafana, Prometheus, Alertmanager) coûterait
+plus cher, et demanderait d'être lui-même supervisé.
+
+## Ce qui a été « cliqué » (hors code)
+
+Tout le reste est dans `infra/azure/` et se rejoue avec `deploy.sh`.
+
+| Geste | Où | Pourquoi pas en code | Rejouable ? |
+|---|---|---|---|
+| Activation d'Azure for Students (vérification GitHub Education) | portail Education | identité de l'étudiant, une seule fois | non, une fois par compte |
+| Ouverture de Cloud Shell (Bash) | portail Azure | outil de l'opérateur, pas une ressource de la gazette | oui |
+| Protection de `main`, environnement `azure-production`, approbation des PR | GitHub → Settings | réglages du dépôt, hors Azure | oui (à la main) |
+| Paquet GHCR passé en public | GitHub → Packages | réglage du paquet | oui (à la main) |
+| Extensions `log-analytics` et `resource-graph` de la CLI | Cloud Shell | outil local de l'opérateur | automatique (`bin/check-dashboard`) |
+| Panne simulée : planification de la collecte changée puis remise | Cloud Shell (`az containerapp job update`) | geste d'exploitation volontaire, noté au journal | `deploy.sh` réaligne tout sur le code |
+| Fermeture des alertes après traitement | portail → Moniteur → Alertes | décision humaine (runbook) | — |
+| Consultation du tableau de bord | portail → `gazette-prod` → classeur | lecture seule ; **ne jamais cliquer sur « Modifier »** | — |

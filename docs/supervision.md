@@ -123,3 +123,42 @@ Restaurations réelles (une ligne par test, détail dans `docs/journal.md`) :
 | Date | Sauvegarde restaurée | Lignes | Éditions | Durée du job | Test complet | Écarts |
 |---|---|---|---|---|---|---|
 | | | | | | | |
+
+## Panne simulée (22-23/12/2026) : collecte arrêtée
+
+**Scénario** : la planification de la collecte est cassée (cron remplacé par
+`0 0 1 1 *`, « une fois par an »), comme après une mauvaise modification de l'infra. On
+mesure le délai de détection, de notification et de réparation, runbook en main.
+
+| Étape | Heure (UTC) | Écart depuis le début |
+|---|---|---|
+| Début de la panne (dernière collecte réussie : 12:30) | 22/12 12:46 | — |
+| **Alerte 2 déclenchée** par Azure Monitor (`gazette-collecte-silencieuse`) | 22/12 14:59:20 | **+ 2 h 13** (attendu : 2 h à 2 h 45) |
+| Mail reçu | — | **jamais** : adresse non vérifiée (voir cause) |
+| Panne constatée par l'équipe (à la reprise, sans alerte) | 23/12 11:40 | + 22 h 54 |
+| Réparation (runbook, alerte 2 : cron remis à `*/30 * * * *`) | 23/12 11:44:13 | + 22 h 58 |
+| **Retour à la normale** : collecte relancée à la main, réussie | 23/12 11:44:15 | **+ 22 h 58** |
+| Adresse vérifiée, notification testée : alerte de test déclenchée → mail reçu | 23/12 11:54:55 → 12:02 | 7 min de bout en bout |
+
+**Effets** : 23 h sans articles. L'édition du 23/12 est quand même parue à 7 h 01 : les
+articles de la veille avaient moins de 24 h (E01). Une panne de plus de 24 h aurait fait
+refuser l'édition, et l'alerte 1 se serait déclenchée à son tour.
+
+**Cause de la durée** : la détection a marché (42 déclenchements, un par évaluation), mais
+**aucun mail n'est parti**. Azure exige désormais que chaque adresse d'un groupe d'actions
+soit **vérifiée par un code** (mail « Action required: Verify your email », code valable
+30 min), reçu le 22/12 à 13 h 25 et pas traité. Sans vérification, Azure n'envoie rien, sans
+erreur visible. Le test de notification du portail est refusé sur Azure for Students (« Free
+subscription not supported ») : on ne pouvait pas le voir avant.
+
+**Corrections** :
+1. adresse retirée puis remise dans `gazette-equipe` (nouveau code), vérifiée le 23/12 ;
+2. chaîne testée de bout en bout par une alerte de test (`print test=1`, toutes les 5 min),
+   supprimée après réception ;
+3. procédure : à chaque nouveau destinataire, vérifier l'adresse **dans les 30 min**, puis
+   refaire ce test (`docs/runbook.md`, « Changer les destinataires ») ;
+4. à faire : un second destinataire (Tristan), pour ne pas dépendre d'une seule boîte.
+
+**Ce qu'on retient** : une alerte qui n'a jamais sonné n'est pas une alerte. Avec la
+notification vérifiée, la même panne aurait duré ≈ 2 h 30 (détection 2 h 13, puis
+réparation en 2 min avec le runbook).

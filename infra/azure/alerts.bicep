@@ -4,6 +4,8 @@
 //   az deployment group create -g gazette-prod -f infra/azure/alerts.bicep \
 //     -p alertEmails='["riad.boutria@efrei.net"]'
 // (aussi fait par deploy.sh, avec BUDGET_EMAILS).
+// Chaque nouvelle adresse doit être VÉRIFIÉE (mail Azure, code valable 30 min), sinon aucune
+// alerte ne lui est envoyée : docs/runbook.md, « Changer les destinataires ».
 targetScope = 'resourceGroup'
 
 param location string = resourceGroup().location

@@ -146,10 +146,47 @@ az deployment group create -g gazette-prod -f infra/azure/alerts.bicep \
   -p alertEmails='["riad.boutria@efrei.net","tristan.bourhis@efrei.net"]'
 ```
 
+**Obligatoire ensuite** : chaque nouvelle adresse reçoit « Action required: Verify your
+email for Azure Monitor action group ». Cliquer sur « Verify my email » et entrer le code
+**dans les 30 minutes**. Sans ça, Azure **n'envoie aucune alerte** à cette adresse, sans
+erreur (cause de la panne du 22/12, `docs/supervision.md`). Code expiré : retirer puis
+remettre l'adresse pour en recevoir un nouveau :
+
+```sh
+az monitor action-group update -g gazette-prod -n gazette-equipe --remove-action email-0 -o none
+az monitor action-group update -g gazette-prod -n gazette-equipe \
+  --add-action email email-0 riad.boutria@efrei.net usecommonalertschema -o none
+```
+
+Puis **tester la chaîne de bout en bout** (le bouton de test du portail est refusé sur
+Azure for Students) : une alerte qui se déclenche toujours, à supprimer après le mail
+(≈ 7 min mesurées le 23/12) :
+
+```sh
+WS_ID=$(az monitor log-analytics workspace show -g gazette-prod -n gazette-logs --query id -o tsv)
+AG=$(az monitor action-group show -g gazette-prod -n gazette-equipe --query id -o tsv)
+az monitor scheduled-query create -g gazette-prod -n gazette-test-notification \
+  --scopes "$WS_ID" --condition "count 'Q' > 0" --condition-query Q="print test=1" \
+  --evaluation-frequency 5m --window-size 5m --severity 4 --action-groups "$AG" -o none
+# … mail « Fired: Sev4 … gazette-test-notification » reçu, puis :
+az monitor scheduled-query delete -g gazette-prod -n gazette-test-notification --yes
+```
+
+Voir si une alerte s'est déclenchée, même sans mail :
+
+```sh
+az graph query -q "alertsmanagementresources | where type =~ 'microsoft.alertsmanagement/alerts'
+  | project regle = tostring(properties.essentials.alertRule),
+            debut = tostring(properties.essentials.startDateTime)" -o table
+```
+
 ## Tester une alerte
 
-Les deux alertes ont été déclenchées pour de vrai, une fois chacune (voir `docs/journal.md`
-et la panne simulée de `docs/supervision.md`). Pour voir l'état des règles :
+L'alerte 2 s'est déclenchée pour de vrai pendant la panne simulée du 22/12 (détection en
+2 h 13, `docs/supervision.md`) ; la notification a été prouvée le 23/12 par l'alerte de test
+ci-dessus. L'alerte 1 se déclenchera de la même façon le premier matin sans édition ; sa
+requête a été vérifiée sur une vraie édition publiée (`python3 bin/check-dashboard`). État
+des règles :
 
 ```sh
 az monitor scheduled-query list -g gazette-prod \
